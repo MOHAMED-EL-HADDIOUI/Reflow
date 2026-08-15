@@ -1,18 +1,5 @@
 import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, decimal, uniqueIndex, index } from "drizzle-orm/mysql-core";
 
-export const users = mysqlTable("users", {
-  id: int("id").autoincrement().primaryKey(),
-  openId: varchar("openId", { length: 64 }).notNull().unique(),
-  name: text("name"),
-  email: varchar("email", { length: 320 }),
-  loginMethod: varchar("loginMethod", { length: 64 }),
-  role: mysqlEnum("role", ["user", "admin", "analyst"]).default("user").notNull(),
-  merchantId: int("merchantId"),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
-});
-
 export const merchants = mysqlTable("merchants", {
   id: int("id").autoincrement().primaryKey(),
   name: varchar("name", { length: 160 }).notNull(),
@@ -27,10 +14,23 @@ export const merchants = mysqlTable("merchants", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
+export const users = mysqlTable("users", {
+  id: int("id").autoincrement().primaryKey(),
+  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  name: text("name"),
+  email: varchar("email", { length: 320 }),
+  loginMethod: varchar("loginMethod", { length: 64 }),
+  role: mysqlEnum("role", ["user", "admin", "analyst"]).default("user").notNull(),
+  merchantId: int("merchantId").references(() => merchants.id),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+});
+
 export const returns = mysqlTable("returns", {
 
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId").notNull(),
+  merchantId: int("merchantId").notNull().references(() => merchants.id),
   orderNumber: varchar("orderNumber", { length: 64 }).notNull(),
   externalId: varchar("externalId", { length: 128 }),
   ingestionSource: varchar("ingestionSource", { length: 40 }).default("manual").notNull(),
@@ -42,21 +42,24 @@ export const returns = mysqlTable("returns", {
   amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
   riskScore: int("riskScore").default(0).notNull(),
   riskBand: mysqlEnum("riskBand", ["low", "review", "high"]).default("low").notNull(),
-  recommendedAction: mysqlEnum("recommendedAction", ["refund", "exchange", "resale", "refurbish", "liquidation"]).notNull(),
+  recommendedAction: mysqlEnum("recommendedAction", ["refund", "exchange", "resale", "refurbish", "liquidation", "review"]).notNull(),
   recoverableValue: decimal("recoverableValue", { precision: 10, scale: 2 }).default("0").notNull(),
   recoveryChannel: varchar("recoveryChannel", { length: 80 }),
   customerReturnRate: decimal("customerReturnRate", { precision: 5, scale: 2 }).default("0").notNull(),
   returnCount90d: int("returnCount90d").default(0).notNull(),
   crossAccountSignal: int("crossAccountSignal").default(0).notNull(),
+  amountBaseline: decimal("amountBaseline", { precision: 10, scale: 2 }).default("500").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => ({
   merchantExternalIdUnique: uniqueIndex("returns_merchant_external_id_unique").on(table.merchantId, table.externalId),
+  merchantIdIdx: index("returns_merchant_id_idx").on(table.merchantId),
+  merchantCreatedAtIdx: index("returns_merchant_created_at_idx").on(table.merchantId, table.createdAt),
 }));
 
 export const returnEvents = mysqlTable("returnEvents", {
   id: int("id").autoincrement().primaryKey(),
-  returnId: int("returnId").notNull(),
+  returnId: int("returnId").notNull().references(() => returns.id),
   type: varchar("type", { length: 80 }).notNull(),
   label: varchar("label", { length: 240 }).notNull(),
   detail: text("detail"),
@@ -66,16 +69,16 @@ export const returnEvents = mysqlTable("returnEvents", {
 
 export const returnDecisions = mysqlTable("returnDecisions", {
   id: int("id").autoincrement().primaryKey(),
-  returnId: int("returnId").notNull(),
+  returnId: int("returnId").notNull().references(() => returns.id),
   action: varchar("action", { length: 80 }).notNull(),
   note: text("note"),
-  decidedBy: int("decidedBy"),
+  decidedBy: int("decidedBy").references(() => users.id),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
 export const pilotMetrics = mysqlTable("pilotMetrics", {
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId").notNull(),
+  merchantId: int("merchantId").notNull().references(() => merchants.id),
   periodStart: timestamp("periodStart").notNull(),
   periodEnd: timestamp("periodEnd").notNull(),
   returnRate: decimal("returnRate", { precision: 5, scale: 2 }).notNull(),
@@ -84,7 +87,9 @@ export const pilotMetrics = mysqlTable("pilotMetrics", {
   recoveredValue: decimal("recoveredValue", { precision: 12, scale: 2 }).notNull(),
   savings: decimal("savings", { precision: 12, scale: 2 }).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => ({
+  merchantPeriodUnique: uniqueIndex("pilot_metrics_merchant_period_unique").on(table.merchantId, table.periodStart, table.periodEnd),
+}));
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -98,7 +103,7 @@ export type ReturnDecision = typeof returnDecisions.$inferSelect;
 
 export const fraudRules = mysqlTable("fraudRules", {
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId").notNull(),
+  merchantId: int("merchantId").notNull().references(() => merchants.id),
   name: varchar("name", { length: 160 }).notNull(),
   lowThreshold: int("lowThreshold").default(34).notNull(),
   reviewThreshold: int("reviewThreshold").default(70).notNull(),
@@ -107,6 +112,7 @@ export const fraudRules = mysqlTable("fraudRules", {
   valueWeight: int("valueWeight").default(15).notNull(),
   crossAccountWeight: int("crossAccountWeight").default(15).notNull(),
   temporalWeight: int("temporalWeight").default(10).notNull(),
+  amountBaseline: decimal("amountBaseline", { precision: 10, scale: 2 }).default("500").notNull(),
   active: int("active").default(1).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -125,8 +131,8 @@ export type RateLimitBucket = typeof rateLimitBuckets.$inferSelect;
 
 export const auditLogs = mysqlTable("auditLogs", {
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId"),
-  actorUserId: int("actorUserId"),
+  merchantId: int("merchantId").references(() => merchants.id),
+  actorUserId: int("actorUserId").references(() => users.id),
   requestId: varchar("requestId", { length: 64 }),
   level: mysqlEnum("level", ["info", "error"]).default("info").notNull(),
   event: varchar("event", { length: 160 }).notNull(),
@@ -142,7 +148,7 @@ export type AuditLog = typeof auditLogs.$inferSelect;
 
 export const teamInvitations = mysqlTable("teamInvitations", {
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId").notNull(),
+  merchantId: int("merchantId").notNull().references(() => merchants.id),
   email: varchar("email", { length: 320 }).notNull(),
   role: mysqlEnum("role", ["admin", "analyst"]).default("analyst").notNull(),
   token: varchar("token", { length: 96 }).notNull().unique(),
@@ -154,7 +160,7 @@ export const teamInvitations = mysqlTable("teamInvitations", {
 
 export const fraudRuleVersions = mysqlTable("fraudRuleVersions", {
   id: int("id").autoincrement().primaryKey(),
-  merchantId: int("merchantId").notNull(),
+  merchantId: int("merchantId").notNull().references(() => merchants.id),
   ruleName: varchar("ruleName", { length: 160 }).notNull(),
   snapshot: text("snapshot").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

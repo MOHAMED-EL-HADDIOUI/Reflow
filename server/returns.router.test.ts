@@ -19,7 +19,7 @@ describe("Reflow tRPC procedures", () => {
 
   it("returns an empty queue when the user has no merchant", async () => {
     const result = await appRouter.createCaller(createContext(null)).returns.list({ status: "all", risk: "all", search: "" });
-    expect(result).toEqual([]);
+    expect(result).toEqual({ items: [], total: 0, limit: 50, offset: 0 });
   });
 
   it("rejects return decisions from a user without analyst/admin permission", async () => {

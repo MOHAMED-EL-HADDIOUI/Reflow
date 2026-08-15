@@ -1,6 +1,23 @@
-export type ReturnReason = "defect" | "change_of_mind" | "damaged" | "wrong_variant" | "fraud_suspected";
-export type ReturnStatus = "new" | "review" | "approved" | "processing" | "completed" | "escalated";
-export type RecommendedAction = "refund" | "exchange" | "resale" | "refurbish" | "liquidation";
+export type ReturnReason =
+  | "defect"
+  | "change_of_mind"
+  | "damaged"
+  | "wrong_variant"
+  | "fraud_suspected";
+export type ReturnStatus =
+  | "new"
+  | "review"
+  | "approved"
+  | "processing"
+  | "completed"
+  | "escalated";
+export type RecommendedAction =
+  | "refund"
+  | "exchange"
+  | "resale"
+  | "refurbish"
+  | "liquidation"
+  | "review";
 
 export const reasonLabels: Record<ReturnReason, string> = {
   defect: "Défaut produit",
@@ -16,6 +33,7 @@ export const actionLabels: Record<RecommendedAction, string> = {
   resale: "Revente",
   refurbish: "Reconditionnement",
   liquidation: "Liquidation",
+  review: "Revue humaine",
 };
 
 export type FraudInputs = {
@@ -26,36 +44,156 @@ export type FraudInputs = {
   timingAnomaly: number;
 };
 
-export function calculateFraudScore(input: FraudInputs) {
-  const history = Math.min(input.customerReturnRate * 0.35, 35);
-  const frequency = Math.min((input.returnCount90d / 8) * 25, 25);
-  const value = Math.min((input.amount / 500) * 15, 15);
-  const crossAccount = Math.min(input.crossAccountSignal, 15);
-  const timing = Math.min(input.timingAnomaly, 10);
-  const score = Math.round(Math.max(0, Math.min(100, history + frequency + value + crossAccount + timing)));
-  return { score, band: score >= 70 ? "high" as const : score >= 35 ? "review" as const : "low" as const };
-}
+export type FraudWeights = {
+  history: number;
+  frequency: number;
+  value: number;
+  crossAccount: number;
+  timing: number;
+};
 
-export function recommendAction(input: { reason: ReturnReason; amount: number; conditionScore: number; fraudScore: number }) {
-  if (input.fraudScore >= 70) return "review" as const;
-  if (input.reason === "defect" || input.reason === "damaged") {
-    return input.conditionScore >= 70 ? "refurbish" as const : "liquidation" as const;
-  }
-  if (input.reason === "wrong_variant") return "exchange" as const;
-  if (input.reason === "change_of_mind") return input.conditionScore >= 65 ? "resale" as const : "refund" as const;
-  return "refund" as const;
-}
+export type FraudThresholds = {
+  /** Upper bound of the low band: score <= lowThreshold is "low". */
+  lowThreshold: number;
+  /** Lower bound of the high band: score >= reviewThreshold is "high". */
+  reviewThreshold: number;
+};
 
-export function estimateRecovery(input: { amount: number; action: RecommendedAction; conditionScore: number }) {
-  const multipliers: Record<RecommendedAction, number> = {
-    refund: 0,
-    exchange: 0.82,
-    resale: 0.72,
-    refurbish: 0.58,
-    liquidation: 0.24,
+export type FraudConfig = {
+  weights: FraudWeights;
+  thresholds: FraudThresholds;
+  /** Order value at which the value signal saturates (merchant AOV scale). */
+  amountBaseline?: number;
+};
+
+/** 90-day return count at which the frequency signal saturates. */
+export const FREQUENCY_SATURATION_RETURNS = 8;
+/** Raw cross-account signal value at which the signal saturates. */
+export const CROSS_ACCOUNT_SIGNAL_MAX = 15;
+/** Raw timing-anomaly value at which the signal saturates. */
+export const TIMING_ANOMALY_MAX = 10;
+/** Default order value used to normalize the value signal. */
+export const DEFAULT_AMOUNT_BASELINE = 500;
+
+/**
+ * Scoring configuration matching the seeded fraudRules defaults.
+ * Merchant-specific rules (weights summing to 100, strictly increasing
+ * thresholds) are validated in rules.updateFraud and must be threaded
+ * through here — the defaults only apply when a merchant has no rule.
+ */
+export const DEFAULT_FRAUD_CONFIG: FraudConfig = {
+  weights: { history: 35, frequency: 25, value: 15, crossAccount: 15, timing: 10 },
+  thresholds: { lowThreshold: 34, reviewThreshold: 70 },
+  amountBaseline: DEFAULT_AMOUNT_BASELINE,
+};
+
+const clampUnit = (value: number) => Math.max(0, Math.min(1, value));
+
+/**
+ * Deterministic five-signal fraud score. Each normalized signal is
+ * multiplied by its configured weight and saturates at that weight, so
+ * the total stays within 0–100 when the weights sum to 100.
+ */
+export function calculateFraudScore(
+  input: FraudInputs,
+  config: FraudConfig = DEFAULT_FRAUD_CONFIG,
+) {
+  const { weights, thresholds } = config;
+  const amountBaseline = config.amountBaseline ?? DEFAULT_AMOUNT_BASELINE;
+
+  const signals = {
+    history:
+      clampUnit(Math.max(0, input.customerReturnRate) / 100) * weights.history,
+    frequency:
+      clampUnit(Math.max(0, input.returnCount90d) / FREQUENCY_SATURATION_RETURNS) *
+      weights.frequency,
+    value: clampUnit(Math.max(0, input.amount) / amountBaseline) * weights.value,
+    crossAccount:
+      clampUnit(Math.max(0, input.crossAccountSignal) / CROSS_ACCOUNT_SIGNAL_MAX) *
+      weights.crossAccount,
+    timing:
+      clampUnit(Math.max(0, input.timingAnomaly) / TIMING_ANOMALY_MAX) *
+      weights.timing,
   };
+
+  const score = Math.round(
+    Math.max(
+      0,
+      Math.min(
+        100,
+        signals.history +
+          signals.frequency +
+          signals.value +
+          signals.crossAccount +
+          signals.timing,
+      ),
+    ),
+  );
+
+  const band =
+    score >= thresholds.reviewThreshold
+      ? ("high" as const)
+      : score > thresholds.lowThreshold
+        ? ("review" as const)
+        : ("low" as const);
+
+  return { score, band, signals };
+}
+
+export function recommendAction(
+  input: {
+    reason: ReturnReason;
+    amount: number;
+    conditionScore: number;
+    fraudScore: number;
+  },
+  config: FraudConfig = DEFAULT_FRAUD_CONFIG,
+): RecommendedAction {
+  if (input.fraudScore >= config.thresholds.reviewThreshold) return "review";
+  if (input.reason === "defect" || input.reason === "damaged") {
+    return input.conditionScore >= 70 ? "refurbish" : "liquidation";
+  }
+  if (input.reason === "wrong_variant") return "exchange";
+  if (input.reason === "change_of_mind") {
+    return input.conditionScore >= 65 ? "resale" : "refund";
+  }
+  return "refund";
+}
+
+/**
+ * Share of the return amount recoverable per action, before the
+ * condition factor is applied. "review" recovers nothing until a human
+ * decision is made; "refund" is a pure cost.
+ *
+ * AI-07: these multipliers are planning assumptions from industry-standard
+ * recovery ranges (exchange retains most value; liquidation is cents on the
+ * dollar), NOT measured outcomes for any merchant. They must be recalibrated
+ * from realized recovery data once decisions settle; the savings they feed
+ * are estimates and should be presented as such.
+ */
+export const RECOVERY_MULTIPLIERS: Record<RecommendedAction, number> = {
+  refund: 0,
+  exchange: 0.82,
+  resale: 0.72,
+  refurbish: 0.58,
+  liquidation: 0.24,
+  review: 0,
+};
+
+/**
+ * AI-07: `conditionFactor` (0.6 + score/250) linearly scales the multiplier
+ * so a return in poor condition recovers less — another planning assumption
+ * to replace with merchant-specific calibration once outcomes are observed.
+ */
+export function estimateRecovery(input: {
+  amount: number;
+  action: RecommendedAction;
+  conditionScore: number;
+}) {
   const conditionFactor = 0.6 + input.conditionScore / 250;
-  return Math.round(input.amount * multipliers[input.action] * conditionFactor);
+  return Math.round(
+    input.amount * RECOVERY_MULTIPLIERS[input.action] * conditionFactor,
+  );
 }
 
 export const demoReturns = [
