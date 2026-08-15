@@ -1,0 +1,144 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { calculateFraudScore, estimateRecovery, recommendAction, type RecommendedAction } from "@shared/returns";
+
+export type ImportedReturn = {
+  externalId?: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail?: string;
+  productName: string;
+  reason: "defect" | "change_of_mind" | "damaged" | "wrong_variant" | "fraud_suspected";
+  amount: number;
+  conditionScore: number;
+  customerReturnRate: number;
+  returnCount90d: number;
+  crossAccountSignal: number;
+  timingAnomaly: number;
+};
+
+export type ImportIssue = { row: number; message: string };
+
+const reasonAliases: Record<string, ImportedReturn["reason"]> = {
+  defect: "defect", défaut: "defect", "defaut produit": "defect",
+  change_of_mind: "change_of_mind", "changement d'avis": "change_of_mind", "changement d’avis": "change_of_mind",
+  damaged: "damaged", endommagé: "damaged", endommage: "damaged",
+  wrong_variant: "wrong_variant", taille: "wrong_variant", variante: "wrong_variant",
+  fraud_suspected: "fraud_suspected", fraude: "fraud_suspected", "fraude suspectée": "fraud_suspected",
+};
+
+function parseCsvLine(line: string) {
+  const values: string[] = [];
+  let value = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (char === '"') { if (quoted && line[i + 1] === '"') { value += '"'; i += 1; } else quoted = !quoted; }
+    else if (char === "," && !quoted) { values.push(value.trim()); value = ""; }
+    else value += char;
+  }
+  values.push(value.trim());
+  return values;
+}
+
+function numberField(value: string | undefined, field: string, row: number, min = 0, max = Number.POSITIVE_INFINITY) {
+  const parsed = Number((value ?? "").replace(",", "."));
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) throw new Error(`Ligne ${row}: ${field} doit être un nombre entre ${min} et ${max === Number.POSITIVE_INFINITY ? "∞" : max}`);
+  return parsed;
+}
+
+export function parseReturnsCsv(csv: string) {
+  const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter(line => line.trim());
+  if (lines.length < 2) return { rows: [] as ImportedReturn[], issues: [{ row: 1, message: "Le CSV doit contenir un en-tête et au moins une ligne." }] };
+  const headers = parseCsvLine(lines[0]).map(header => header.toLowerCase().replace(/\s+/g, "_").trim());
+  const required = ["orderNumber", "customerName", "productName", "amount", "reason"];
+  const normalizedHeaders = headers.map(header => header.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase());
+  const index = (name: string) => normalizedHeaders.indexOf(name.toLowerCase());
+  const missing = required.filter(name => index(name) < 0);
+  if (missing.length) return { rows: [] as ImportedReturn[], issues: [{ row: 1, message: `Colonnes obligatoires manquantes : ${missing.join(", ")}` }] };
+  const rows: ImportedReturn[] = [];
+  const issues: ImportIssue[] = [];
+  lines.slice(1).forEach((line, offset) => {
+    const rowNumber = offset + 2;
+    try {
+      const cells = parseCsvLine(line);
+      const get = (name: string) => cells[index(name)] ?? "";
+      const reason = reasonAliases[get("reason").toLowerCase()];
+      if (!reason) throw new Error(`Ligne ${rowNumber}: motif inconnu`);
+      rows.push({
+        externalId: get("externalId") || undefined,
+        orderNumber: get("orderNumber"), customerName: get("customerName"), customerEmail: get("customerEmail") || undefined,
+        productName: get("productName"), reason,
+        amount: numberField(get("amount"), "amount", rowNumber, 0.01, 1000000),
+        conditionScore: numberField(get("conditionScore") || "70", "conditionScore", rowNumber, 0, 100),
+        customerReturnRate: numberField(get("customerReturnRate") || "0", "customerReturnRate", rowNumber, 0, 100),
+        returnCount90d: numberField(get("returnCount90d") || "0", "returnCount90d", rowNumber, 0, 1000),
+        crossAccountSignal: numberField(get("crossAccountSignal") || "0", "crossAccountSignal", rowNumber, 0, 15),
+        timingAnomaly: numberField(get("timingAnomaly") || "0", "timingAnomaly", rowNumber, 0, 10),
+      });
+      if (!rows.at(-1)?.orderNumber || !rows.at(-1)?.customerName || !rows.at(-1)?.productName) throw new Error(`Ligne ${rowNumber}: commande, client et produit sont obligatoires`);
+    } catch (error) { issues.push({ row: rowNumber, message: error instanceof Error ? error.message : "Ligne invalide" }); }
+  });
+  return { rows, issues };
+}
+
+export function verifyWebhookSignature(payload: string, signature: string, secret: string) {
+  const expected = createHmac("sha256", secret).update(payload).digest("hex");
+  const actual = signature.replace(/^sha256=/, "");
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+export function verifyShopifyWebhookSignature(payload: string, signature: string, secret: string) {
+  const expected = createHmac("sha256", secret).update(payload).digest("base64");
+  const actual = signature.trim().replace(/^sha256=/, "");
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+export function parseShopifyReturnPayload(payload: string) {
+  const body = JSON.parse(payload) as Record<string, unknown>;
+  const customer = (body.customer ?? {}) as Record<string, unknown>;
+  const line = Array.isArray(body.line_items) ? ((body.line_items[0] ?? {}) as Record<string, unknown>) : {};
+  const reason = body.return_reason ?? body.reason ?? "change_of_mind";
+  const firstName = String(customer.first_name ?? "");
+  const lastName = String(customer.last_name ?? "");
+  const composedName = `${firstName} ${lastName}`.trim();
+  const customerName = customer.name ?? (composedName || "Client Shopify");
+  return parseWebhookPayload(JSON.stringify({
+    externalId: body.id ? `shopify:${String(body.id)}` : undefined,
+    orderNumber: body.order_number ?? body.name,
+    customerName,
+    customerEmail: customer.email,
+    productName: line.title ?? line.name ?? body.product_title ?? "Article retourné",
+    amount: body.total_price ?? body.current_total_price ?? line.price,
+    reason,
+    conditionScore: body.condition_score ?? 70,
+    customerReturnRate: body.customer_return_rate ?? 0,
+    returnCount90d: body.return_count_90d ?? 0,
+    crossAccountSignal: body.cross_account_signal ?? 0,
+    timingAnomaly: body.timing_anomaly ?? 0,
+  }));
+}
+
+export function parseWebhookPayload(payload: string) {
+  const body = JSON.parse(payload) as Partial<ImportedReturn>;
+  const required = ["orderNumber", "customerName", "productName", "amount", "reason"] as const;
+  for (const field of required) if (body[field] === undefined || body[field] === "") throw new Error(`Webhook: champ ${field} manquant`);
+  const reason = reasonAliases[String(body.reason).toLowerCase()];
+  if (!reason) throw new Error("Webhook: motif inconnu");
+  return { externalId: body.externalId, orderNumber: String(body.orderNumber), customerName: String(body.customerName), customerEmail: body.customerEmail, productName: String(body.productName), reason, amount: Number(body.amount), conditionScore: Number(body.conditionScore ?? 70), customerReturnRate: Number(body.customerReturnRate ?? 0), returnCount90d: Number(body.returnCount90d ?? 0), crossAccountSignal: Number(body.crossAccountSignal ?? 0), timingAnomaly: Number(body.timingAnomaly ?? 0) } satisfies ImportedReturn;
+}
+
+export function toReturnInsert(row: ImportedReturn, merchantId: number) {
+  const fraud = calculateFraudScore(row);
+  const rawAction = recommendAction({ reason: row.reason, amount: row.amount, conditionScore: row.conditionScore, fraudScore: fraud.score });
+  const recommendedAction = (rawAction === "review" ? "refund" : rawAction) as RecommendedAction;
+  return {
+    merchantId, externalId: row.externalId, ingestionSource: "csv", orderNumber: row.orderNumber, customerName: row.customerName, customerEmail: row.customerEmail,
+    productName: row.productName, reason: row.reason, status: fraud.band === "high" ? "escalated" as const : "new" as const,
+    amount: row.amount.toFixed(2), riskScore: fraud.score, riskBand: fraud.band, recommendedAction,
+    recoverableValue: estimateRecovery({ amount: row.amount, action: recommendedAction, conditionScore: row.conditionScore }).toFixed(2),
+    recoveryChannel: recommendedAction === "resale" ? "Revente directe" : recommendedAction === "refurbish" ? "Atelier partenaire" : recommendedAction === "liquidation" ? "Liquidation contrôlée" : "Revue humaine",
+    customerReturnRate: row.customerReturnRate.toFixed(2), returnCount90d: row.returnCount90d, crossAccountSignal: row.crossAccountSignal,
+  };
+}

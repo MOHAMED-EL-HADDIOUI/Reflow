@@ -1,0 +1,639 @@
+<title>Reflow Diagnostic</title>
+<style>
+  :root{
+    --bg:#F2F3F5;
+    --surface:#FFFFFF;
+    --surface-2:#F7F8FA;
+    --ink:#171E2B;
+    --ink-2:#46516B;
+    --ink-3:#77839C;
+    --line:#DDE1E8;
+    --line-soft:#EAEDF2;
+    --accent:#1E4FC2;
+    --accent-soft:#EAF0FC;
+    --accent-ink:#FFFFFF;
+    --critical:#B3261E;   --critical-bg:#FBEAE9;
+    --high:#B45309;       --high-bg:#FCF1E4;
+    --medium:#8A6D00;     --medium-bg:#F7F0DC;
+    --low:#5C6B84;        --low-bg:#EDF0F5;
+    --good:#1E7A46;       --good-bg:#E7F3EC;
+    --code:#F1F3F7;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#12151C;
+      --surface:#1A1F2A;
+      --surface-2:#202634;
+      --ink:#E8EBF2;
+      --ink-2:#AAB3C6;
+      --ink-3:#7E88A0;
+      --line:#2C3342;
+      --line-soft:#252B39;
+      --accent:#7C9AF2;
+      --accent-soft:#222B44;
+      --accent-ink:#0E1420;
+      --critical:#F28B82; --critical-bg:#3A2120;
+      --high:#FFB74D;     --high-bg:#3A2C1A;
+      --medium:#E6C95C;   --medium-bg:#36311B;
+      --low:#9AA7BF;      --low-bg:#242B38;
+      --good:#6BCB8F;     --good-bg:#1E3226;
+      --code:#242B39;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#12151C;
+    --surface:#1A1F2A;
+    --surface-2:#202634;
+    --ink:#E8EBF2;
+    --ink-2:#AAB3C6;
+    --ink-3:#7E88A0;
+    --line:#2C3342;
+    --line-soft:#252B39;
+    --accent:#7C9AF2;
+    --accent-soft:#222B44;
+    --accent-ink:#0E1420;
+    --critical:#F28B82; --critical-bg:#3A2120;
+    --high:#FFB74D;     --high-bg:#3A2C1A;
+    --medium:#E6C95C;   --medium-bg:#36311B;
+    --low:#9AA7BF;      --low-bg:#242B38;
+    --good:#6BCB8F;     --good-bg:#1E3226;
+    --code:#242B39;
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55;
+    font-size:15px;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:var(--accent);color:var(--accent-ink);}
+  a{color:var(--accent);}
+  code,.mono{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:0.86em;
+  }
+  code{background:var(--code);padding:0.1em 0.4em;border-radius:5px;border:1px solid var(--line-soft);}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 22px 90px;}
+
+  /* ── Masthead ─────────────────────────── */
+  .masthead{padding:54px 0 8px;}
+  .crest{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:600;}
+  .crest .tick{width:9px;height:9px;background:var(--accent);border-radius:2px;}
+  h1{
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    font-weight:600;font-size:clamp(34px,5.4vw,52px);line-height:1.04;
+    margin:16px 0 14px;letter-spacing:-0.01em;text-wrap:balance;
+  }
+  .dek{font-size:17px;color:var(--ink-2);max-width:66ch;margin:0;}
+  .metagrid{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+    gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    margin:30px 0 8px;
+  }
+  .metacell{background:var(--surface);padding:13px 16px;}
+  .metacell .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);font-weight:600;}
+  .metacell .v{font-size:14.5px;font-weight:600;margin-top:3px;font-variant-numeric:tabular-nums;}
+
+  /* ── Verdict banner ───────────────────── */
+  .verdict{
+    display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;margin:26px 0 6px;
+  }
+  .vcard{flex:1 1 150px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;position:relative;overflow:hidden;}
+  .vcard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--vc);}
+  .vcard .n{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--vc);line-height:1;}
+  .vcard .l{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:var(--ink-3);margin-top:7px;}
+  .vcard.c{--vc:var(--critical);} .vcard.h{--vc:var(--high);} .vcard.m{--vc:var(--medium);} .vcard.l{--vc:var(--low);}
+
+  /* ── Section scaffold ─────────────────── */
+  section{margin-top:58px;}
+  .eyebrow{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 6px;}
+  h2{
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    font-weight:600;font-size:clamp(24px,3.4vw,31px);margin:0 0 6px;letter-spacing:-0.005em;text-wrap:balance;
+  }
+  .lead{color:var(--ink-2);max-width:72ch;margin:0 0 22px;font-size:15.5px;}
+  h3{font-size:17.5px;font-weight:650;margin:26px 0 10px;}
+
+  /* ── Severity chips ───────────────────── */
+  .sev{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;padding:3px 9px;border-radius:999px;white-space:nowrap;}
+  .sev::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;}
+  .sev.crit{color:var(--critical);background:var(--critical-bg);}
+  .sev.high{color:var(--high);background:var(--high-bg);}
+  .sev.med{color:var(--medium);background:var(--medium-bg);}
+  .sev.low{color:var(--low);background:var(--low-bg);}
+
+  /* ── Finding cards ────────────────────── */
+  .find{
+    background:var(--surface);border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px 16px;margin:14px 0;position:relative;overflow:hidden;
+  }
+  .find::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--fc);}
+  .find.crit{--fc:var(--critical);} .find.high{--fc:var(--high);} .find.med{--fc:var(--medium);} .find.low{--fc:var(--low);}
+  .find .fh{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px;}
+  .find .fid{font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.06em;font-variant-numeric:tabular-nums;}
+  .find h4{margin:0;font-size:16.5px;font-weight:650;line-height:1.3;}
+  .find .body{margin:8px 0 0;color:var(--ink-2);font-size:14.5px;}
+  .find .body strong{color:var(--ink);}
+  .evid{margin-top:12px;font-size:12.5px;color:var(--ink-3);}
+  .evid code{color:var(--ink-2);}
+  .rec{margin-top:12px;padding:10px 13px;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:9px;font-size:13.5px;color:var(--ink-2);}
+  .rec b{color:var(--accent);font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:.09em;display:block;margin-bottom:3px;}
+
+  /* ── Tables ───────────────────────────── */
+  .tbl{width:100%;border-collapse:collapse;margin:16px 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
+  .tblwrap{overflow-x:auto;border-radius:12px;}
+  .tbl th{background:var(--surface-2);text-align:left;font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:700;padding:11px 14px;border-bottom:1px solid var(--line);}
+  .tbl td{padding:11px 14px;border-bottom:1px solid var(--line-soft);font-size:14px;vertical-align:top;}
+  .tbl tr:last-child td{border-bottom:none;}
+  .tbl td.num{text-align:center;font-variant-numeric:tabular-nums;font-weight:600;}
+  .tbl td.c{color:var(--critical);} .tbl td.h{color:var(--high);} .tbl td.m{color:var(--medium);} .tbl td.l{color:var(--low);}
+
+  /* ── Domain headers ───────────────────── */
+  .dom{display:flex;align-items:center;gap:12px;margin:44px 0 6px;padding-top:14px;border-top:2px solid var(--line);}
+  .dom .dn{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em;}
+  .dom .dt{font-size:21px;font-weight:650;}
+  .dom .ds{color:var(--ink-3);font-size:13.5px;}
+
+  /* ── Callouts ─────────────────────────── */
+  .callout{border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--surface);border-radius:10px;padding:16px 18px;margin:18px 0;font-size:14.5px;color:var(--ink-2);}
+  .callout b{color:var(--ink);}
+  .callout.warn{border-left-color:var(--critical);}
+  .callout.good{border-left-color:var(--good);}
+
+  /* ── Roadmap ──────────────────────────── */
+  .phase{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:14px 0;overflow:hidden;}
+  .phase .ph{display:flex;align-items:center;gap:12px;padding:14px 18px;background:var(--surface-2);border-bottom:1px solid var(--line);}
+  .phase .ptag{font-size:11px;font-weight:800;letter-spacing:.1em;padding:4px 10px;border-radius:7px;background:var(--accent);color:var(--accent-ink);}
+  .phase .ptitle{font-weight:650;font-size:15.5px;}
+  .phase ul{margin:0;padding:14px 18px 16px 38px;}
+  .phase li{margin:7px 0;font-size:14px;color:var(--ink-2);}
+  .phase li strong{color:var(--ink);}
+
+  /* ── Quick wins ───────────────────────── */
+  .wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:18px;}
+  .win{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;}
+  .win .wt{font-weight:650;font-size:14.5px;display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  .win .wt .dot{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none;}
+  .win p{margin:0;font-size:13.5px;color:var(--ink-2);}
+  .win .eff{display:inline-block;margin-top:9px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--good);background:var(--good-bg);padding:2px 8px;border-radius:999px;}
+
+  .foot{margin-top:70px;padding-top:22px;border-top:1px solid var(--line);color:var(--ink-3);font-size:12.5px;}
+  hr{border:none;border-top:1px solid var(--line);margin:34px 0;}
+  .kicker{font-weight:600;color:var(--ink);}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0;}
+  ul.tight{margin:8px 0;padding-left:22px;} ul.tight li{margin:5px 0;font-size:14px;color:var(--ink-2);}
+  ul.tight li strong{color:var(--ink);}
+</style>
+
+<div class="wrap">
+
+  <!-- ═══════════════ MASTHEAD ═══════════════ -->
+  <div class="masthead">
+    <div class="crest"><span class="tick"></span> Multi-disciplinary technical audit</div>
+    <h1>Reflow Diagnostic</h1>
+    <p class="dek">A three-lens assessment of the Reflow returns-intelligence platform — software architecture &amp; security, AI/ML engineering, and UI/UX — with severity-classified findings, impact analysis, and a prioritized remediation roadmap.</p>
+
+    <div class="metagrid">
+      <div class="metacell"><div class="k">Audit date</div><div class="v">15 Aug 2026</div></div>
+      <div class="metacell"><div class="k">Scope</div><div class="v">Full stack + docs</div></div>
+      <div class="metacell"><div class="k">Findings</div><div class="v">34 logged</div></div>
+      <div class="metacell"><div class="k">Overall status</div><div class="v" style="color:var(--critical)">Not production-ready</div></div>
+    </div>
+
+    <div class="verdict">
+      <div class="vcard c"><div class="n">6</div><div class="l">Critical</div></div>
+      <div class="vcard h"><div class="n">12</div><div class="l">High</div></div>
+      <div class="vcard m"><div class="n">11</div><div class="l">Medium</div></div>
+      <div class="vcard l"><div class="n">5</div><div class="l">Low</div></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ EXECUTIVE SUMMARY ═══════════════ -->
+  <section>
+    <p class="eyebrow">01 · Executive summary</p>
+    <h2>The product is a convincing demo sitting on a foundation that cannot yet bear a paying pilot.</h2>
+    <p class="lead">Reflow's domain model is genuinely well-conceived — a clean isomorphic scoring core, a disciplined single-access data layer, strong multi-tenancy intent, and a coherent French product voice. But the audit found that several of the platform's headline claims are <span class="kicker">structurally disconnected from its actual behavior</span>, its safety netting is largely absent, and the parts meant to protect data and revenue have exploitable gaps.</p>
+
+    <div class="callout warn">
+      <b>The four findings that change the release decision:</b>
+      <ol style="margin:8px 0 0;padding-left:20px;">
+        <li><strong>Fraud configuration is inert.</strong> Merchants configure weights and thresholds (validated to sum to 100 and strictly increase), but the scoring function hardcodes different weights and never reads that configuration — in three separate places. The product's central "configurable intelligence" promise does not function.</li>
+        <li><strong>An unauthenticated storage endpoint</strong> issues signed URLs for arbitrary object keys using the server's own credential — any caller who can guess a key reads project storage.</li>
+        <li><strong>The CI pipeline described in the docs does not exist.</strong> There is no <code>.github/</code> directory, the README badge is a dead link, and there is no gate of any kind — so every other quality claim is currently unenforced.</li>
+        <li><strong>Pilot metrics are never written.</strong> The dashboard and Pilot Report read from a table that no code path ever inserts into, so the "measured value recovery" narrative renders against empty (or hand-populated) data.</li>
+      </ol>
+    </div>
+
+    <p class="lead" style="margin-top:16px;">Across the three lenses a single theme repeats: <span class="kicker">the surface reads as more finished than the substrate is.</span> Integration status is marked "connected" without verification, invitations are minted but can never be redeemed, an E2E smoke accepts a degraded database as success, and a "resilience test" asserts on locally-built strings without touching the server. None of this is malicious, but together it means the team is currently flying on instruments that report healthy regardless of the weather. The good news: the architecture is sound enough that nearly every Critical and High finding is a bounded, well-scoped fix rather than a rewrite.</p>
+  </section>
+
+  <!-- ═══════════════ SEVERITY MATRIX ═══════════════ -->
+  <section>
+    <p class="eyebrow">02 · Severity classification</p>
+    <h2>Findings by domain and severity</h2>
+    <p class="lead">Severity reflects blast radius and exploitability, not effort. <strong>Critical</strong> = data-exposure, revenue-claim, or correctness failure that would surface in a real pilot. <strong>High</strong> = significant security, scalability, or trust risk. <strong>Medium</strong> = degraded quality, consistency, or maintainability. <strong>Low</strong> = polish and hygiene.</p>
+    <div class="legend">
+      <span class="sev crit">Critical</span><span class="sev high">High</span><span class="sev med">Medium</span><span class="sev low">Low</span>
+    </div>
+    <div class="tblwrap" style="margin-top:14px;">
+    <table class="tbl">
+      <thead><tr><th>Domain</th><th style="text-align:center">Critical</th><th style="text-align:center">High</th><th style="text-align:center">Medium</th><th style="text-align:center">Low</th><th style="text-align:center">Total</th></tr></thead>
+      <tbody>
+        <tr><td>Software Engineering — architecture, security, data, DevOps</td><td class="num c">3</td><td class="num h">6</td><td class="num m">5</td><td class="num l">2</td><td class="num">16</td></tr>
+        <tr><td>AI Engineering — scoring, pipelines, integration, evaluation, ethics</td><td class="num c">2</td><td class="num h">3</td><td class="num m">3</td><td class="num l">1</td><td class="num">9</td></tr>
+        <tr><td>UI/UX Engineering — flows, accessibility, responsive, states, design system</td><td class="num c">1</td><td class="num h">3</td><td class="num m">3</td><td class="num l">2</td><td class="num">9</td></tr>
+        <tr><td style="font-weight:700">Total</td><td class="num c" style="font-weight:700">6</td><td class="num h" style="font-weight:700">12</td><td class="num m" style="font-weight:700">11</td><td class="num l" style="font-weight:700">5</td><td class="num" style="font-weight:700">34</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <!-- ═══════════════ DOMAIN 1 ═══════════════ -->
+  <div class="dom"><span class="dn">Domain 01</span><span class="dt">Software Engineering</span><span class="ds">architecture · security · data · performance · DevOps</span></div>
+  <section style="margin-top:8px;">
+    <p class="lead">The strongest of the three lenses. The template/business split, the <code>{persisted, reason}</code> data contract, parameterized SQL throughout, and HMAC verification with <code>timingSafeEqual</code> are all genuinely good. The findings below are where that discipline breaks down at the edges.</p>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">SE-01</span><span class="sev crit">Critical</span><h4>Unauthenticated storage proxy exposes arbitrary object storage</h4></div>
+      <p class="body"><code>GET /manus-storage/{*key}</code> performs <strong>no authentication, no key allow-list, and no sanitization</strong>. It forwards any caller-supplied key to the forge presign endpoint using the server's own <code>forgeApiKey</code>, then 307-redirects to the signed S3 URL. Anyone who can enumerate or guess a key obtains read access to the entire project storage bucket.</p>
+      <div class="evid">Evidence: <code>server/_core/storageProxy.ts:5-47</code> — route is registered globally in the bootstrap with no auth middleware.</div>
+      <div class="rec"><b>Fix</b> Gate the route behind the session/Bearer auth used elsewhere, restrict keys to a known prefix (e.g. merchant-scoped assets), and validate the key before presigning. If the proxy exists only for a dead image-generation chain, remove the registration entirely.</div>
+    </div>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">SE-02</span><span class="sev crit">Critical</span><h4>CI pipeline is documented and badged, but does not exist</h4></div>
+      <p class="body"><code>docs/ci-validation.md</code> and the README describe a validated workflow (even citing a checksum) running check/test/build/fraud-eval/e2e. <strong>No <code>.github/</code> directory exists in the tree</strong>; the README badge is a dead link; there is no branch protection, no CODEOWNERS, no gate of any kind. Every quality claim is currently unenforced, and the committed <code>dist/</code> can drift from source silently.</p>
+      <div class="evid">Evidence: glob for <code>.github/**</code> returns nothing; <code>README.md:3</code> badge; <code>docs/ci-validation.md</code>, <code>docs/github-setup.md</code>.</div>
+      <div class="rec"><b>Fix</b> Materialize the workflow the docs already describe (<code>pnpm check && pnpm test && pnpm build && pnpm fraud:evaluate</code>), make it required for merge, stop committing <code>dist/</code>, and reconcile the docs with reality. This is the single highest-leverage item in the audit — it turns every other fix into an enforced invariant.</div>
+    </div>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">SE-03</span><span class="sev crit">Critical</span><h4>Pilot metrics table is read by the UI but never written by any code path</h4></div>
+      <p class="body"><code>getDashboardOverview</code> queries <code>pilotMetrics</code> and the Pilot Report renders against it, but a sweep of every <code>db.insert(...)</code> call site confirms <strong>there is no insertion into <code>pilotMetrics</code> anywhere</strong>. The "measured savings / recovered value" narrative — the product's core value claim — is rendering against a table that stays empty unless populated by hand.</p>
+      <div class="evid">Evidence: <code>server/db.ts:167-181</code> (read) vs. the full <code>.insert(</code> inventory (no <code>pilotMetrics</code> write).</div>
+      <div class="rec"><b>Fix</b> Implement the aggregation job that computes <code>calculatePersistedReturnMetrics</code> over settled decisions and persists per-period rows, or explicitly hide the Pilot surface until it exists. Do not ship a metric that cannot be produced.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-04</span><span class="sev high">High</span><h4>Rate limiting is racy, fail-open, and never purged</h4></div>
+      <p class="body"><code>consumeDistributedRateLimit</code> does an <code>INSERT ... ON DUPLICATE KEY UPDATE</code> followed by a <strong>separate SELECT</strong> — a TOCTOU window that lets concurrent bursts exceed the limit. When the DB is unavailable it <strong>fails open</strong> (<code>return {available:true}</code>) and falls back to a per-process in-memory map with no eviction. It is also not applied to commerce cart mutations, the OAuth callback, or <code>auth.*</code>.</p>
+      <div class="evid">Evidence: <code>server/db.ts:72-84</code>, <code>server/_core/observability.ts:29-42</code>.</div>
+      <div class="rec"><b>Fix</b> Make the increment atomic (single statement returning the new count), fail closed or degrade with a bounded local token bucket, add TTL cleanup for <code>rateLimitBuckets</code>, and extend coverage to the public commerce/auth surfaces.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-05</span><span class="sev high">High</span><h4>No foreign keys, non-transactional writes, and orphan-row exposure</h4></div>
+      <p class="body">All 10 migrations contain <strong>zero FOREIGN KEY constraints</strong>, so <code>returnEvents</code>, <code>returnDecisions</code>, <code>teamInvitations</code>, <code>fraudRules</code>, and <code>pilotMetrics</code> can orphan freely. <code>saveReturnDecision</code> performs its insert + status update as two separate statements with <strong>no transaction</strong>, so a crash mid-write yields a decision without a status change (or vice-versa).</p>
+      <div class="evid">Evidence: grep across <code>drizzle/000*.sql</code> (no FK); <code>server/db.ts:207-213</code> (non-transactional decision write).</div>
+      <div class="rec"><b>Fix</b> Add FKs with appropriate <code>ON DELETE</code> behavior in a new migration, and wrap multi-statement mutations in <code>db.transaction</code>. Prioritize the decision write — it is the money path.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-06</span><span class="sev high">High</span><h4>Returns listing loads the entire merchant dataset into memory and filters in JS</h4></div>
+      <p class="body"><code>getReturnsForMerchant</code> selects <strong>every return for the merchant, then applies status/risk/search filters and any pagination in application memory</strong>. Ingestion compounds this with a per-row duplicate-check SELECT + INSERT loop (N+1). This is acceptable at demo scale and a hard wall at pilot scale.</p>
+      <div class="evid">Evidence: <code>server/db.ts</code> (<code>getReturnsForMerchant</code>, <code>importReturnsForMerchant</code>).</div>
+      <div class="rec"><b>Fix</b> Push filters and <code>LIMIT/OFFSET</code> (or keyset pagination) into SQL; replace the per-row dedupe with a bulk <code>INSERT ... ON DUPLICATE KEY</code> upsert keyed on <code>(merchantId, externalId)</code>.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-07</span><span class="sev high">High</span><h4>Sessions are one-year, non-revocable, with a Bearer back-channel</h4></div>
+      <p class="body">The HS256 JWT lives for <strong>one year</strong> with no rotation, no <code>jti</code>, no server-side store, and no revocation. Logout only clears the cookie — the token remains valid and is also accepted via <code>Authorization: Bearer</code> (added for iframe auto-login). A leaked token is usable for up to 12 months with no way to kill it.</p>
+      <div class="evid">Evidence: <code>shared/const.ts:2</code> (<code>ONE_YEAR_MS</code>), <code>server/_core/oauth.ts:51-57</code>, <code>server/_core/sdk.ts:266-271</code>, <code>server/routers.ts:39-43</code>.</div>
+      <div class="rec"><b>Fix</b> Shorten token lifetime and add refresh/rotation, or introduce a lightweight server-side revocation list checked on auth. At minimum scope the Bearer channel to the iframe origin and document the trade-off.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-08</span><span class="sev high">High</span><h4>Trust-boundary gaps: raw proxy header drives Secure flag; CSRF rests on one cookie attribute</h4></div>
+      <p class="body">The cookie's <code>secure</code> flag is set from the raw <code>X-Forwarded-Proto</code> header with <strong>no trusted-proxy configuration</strong> (<code>app.set("trust proxy")</code> is never called), so an attacker who can inject the header can influence cookie security. There is <strong>no CSRF token or Origin check</strong> — the only mitigation is <code>sameSite:"lax"</code>. There is also no CORS middleware registered at all.</p>
+      <div class="evid">Evidence: <code>server/_core/cookies.ts:14-21,42-48</code>; absence of <code>trust proxy</code> and CSRF middleware.</div>
+      <div class="rec"><b>Fix</b> Configure trusted proxies explicitly, add Origin/CSRF verification for state-changing endpoints, and register a deliberate CORS policy rather than relying on its absence.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">SE-09</span><span class="sev high">High</span><h4>No graceful shutdown, no process-level error handlers, silent port drift</h4></div>
+      <p class="body">There are <strong>no SIGTERM/SIGINT handlers and no <code>unhandledRejection</code>/<code>uncaughtException</code> handlers</strong>; boot failure only logs. <code>findAvailablePort</code> silently scans up to 20 ports above the requested one, so in production the app may bind an unexpected port behind a load balancer and pass health checks while unreachable.</p>
+      <div class="evid">Evidence: <code>server/_core/index.ts:26-33,76-88</code>.</div>
+      <div class="rec"><b>Fix</b> Add signal handlers that drain the HTTP server and close the DB pool, register process-level handlers that log and exit, and make port scanning development-only (fail fast on a busy port in production).</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">SE-10</span><span class="sev med">Medium</span><h4>Write amplification: every authenticated request upserts the user row</h4></div>
+      <p class="body"><code>authenticateRequest</code> triggers <code>db.upsertUser({lastSignedIn})</code> on <strong>every request</strong>, turning each page view into a write. Under load this is needless DB pressure and churns <code>lastSignedIn</code> into noise.</p>
+      <div class="evid">Evidence: <code>server/_core/sdk.ts:314-317</code>, <code>server/db.ts:86-100</code>.</div>
+      <div class="rec"><b>Fix</b> Throttle the touch (e.g. at most once per session or per N minutes) or move it to a background heartbeat.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">SE-11</span><span class="sev med">Medium</span><h4>Integration "connected" status is asserted without verification</h4></div>
+      <p class="body"><code>integration.configure</code> generates a webhook secret and sets <code>connectionStatus="connected"</code> / returns <code>webhookConfigured:true</code> <strong>without ever confirming the merchant's endpoint can authenticate</strong>. Combined with the UI not surfacing the secret or a curl example, a merchant cannot actually complete the wiring, and the status lies until the first webhook fails.</p>
+      <div class="evid">Evidence: <code>server/db.ts</code> (<code>configureMerchantConnection</code>), <code>server/routers.ts</code> (<code>integration.configure</code>), <code>client/src/pages/Integrations.tsx</code>.</div>
+      <div class="rec"><b>Fix</b> Show the secret + a copyable test payload in the UI, add a "send test event" action, and only mark connected after a verified round-trip.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">SE-12</span><span class="sev med">Medium</span><h4>Shopify integration truncates silently and trusts upstream fields</h4></div>
+      <p class="body">GraphQL queries cap at <code>variants(first:25)</code>, <code>images(first:8)</code>, cart <code>lines(first:100)</code> with <strong>no indication to the caller that data was truncated</strong>, and <code>descriptionHtml</code> is passed through raw (stored-XSS if rendered unsanitized). The fetch also has no timeout/retry.</p>
+      <div class="evid">Evidence: <code>server/routers/commerce.ts</code> + Shopify normalizer (<code>shopify.ts</code>/<code>shopifyNormalize.ts</code>).</div>
+      <div class="rec"><b>Fix</b> Surface a <code>hasMore</code> flag on truncated lists, sanitize or strip <code>descriptionHtml</code> before persistence/render, and add a fetch timeout with one retry.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">SE-13</span><span class="sev med">Medium</span><h4>DB-gated tests vanish without a database</h4></div>
+      <p class="body">The strongest tests (persistence, policy, audit export) are gated on <code>DATABASE_URL</code> and <strong>silently skip when it is absent</strong>, so a CI run without a DB quietly loses ~9 integration tests while still reporting green. The mocked alternative verifies call wiring only.</p>
+      <div class="evid">Evidence: <code>server/persistence.integration.test.ts</code>, <code>policy.integration.test.ts</code>, <code>audit.router.test.ts</code>.</div>
+      <div class="rec"><b>Fix</b> Run a MySQL service in CI so DB-gated tests always execute, and make the suite fail (not skip) when the DB is expected but unreachable.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">SE-14</span><span class="sev med">Medium</span><h4>DevOps operability is absent: no deploy story, migrations are manual, monitoring never provisioned</h4></div>
+      <p class="body">There is <strong>no Dockerfile/compose, no <code>.env.example</code>, no rollback plan</strong>; migrations run via manual <code>db:push</code> rather than a deploy step; the health-monitor cron must be created by hand post-deploy and was never activated. Production readiness claims are aspirational.</p>
+      <div class="evid">Evidence: absence of container/env-template files; <code>docs/health-monitoring.md</code> (manual cron), <code>todo.md</code>.</div>
+      <div class="rec"><b>Fix</b> Add a container + a real migration step in the deploy pipeline, commit a redacted <code>.env.example</code>, and wire health monitoring into CI/deploy rather than a manual step.</div>
+    </div>
+
+    <div class="find low">
+      <div class="fh"><span class="fid">SE-15</span><span class="sev low">Low</span><h4>OAuth callback logs full error objects; error surfaces risk token leakage</h4></div>
+      <p class="body"><code>console.error("[OAuth] Callback failed", error)</code> can dump token responses to stdout, and the Shopify error path logs GraphQL errors verbosely. Not directly exploitable, but a secret-hygiene gap.</p>
+      <div class="evid">Evidence: <code>server/_core/oauth.ts:61</code>, <code>server/routers/commerce.ts</code> error logging.</div>
+      <div class="rec"><b>Fix</b> Log a redacted summary (status + code) rather than the raw error object.</div>
+    </div>
+
+    <div class="find low">
+      <div class="fh"><span class="fid">SE-16</span><span class="sev low">Low</span><h4>Committed build artifacts and no <code>.env.example</code> raise onboarding + drift risk</h4></div>
+      <p class="body"><code>dist/</code> is checked into the tree and can diverge from source; new contributors have no documented env template beyond prose in the README.</p>
+      <div class="evid">Evidence: <code>dist/</code> present; <code>.env*</code> gitignored with no committed example.</div>
+      <div class="rec"><b>Fix</b> Remove <code>dist/</code> from version control once CI builds it, and add <code>.env.example</code>.</div>
+    </div>
+  </section>
+
+  <!-- ═══════════════ DOMAIN 2 ═══════════════ -->
+  <div class="dom"><span class="dn">Domain 02</span><span class="dt">AI Engineering</span><span class="ds">scoring · data pipelines · model integration · evaluation · ethics</span></div>
+  <section style="margin-top:8px;">
+    <p class="lead">Reflow's "AI" is a <strong>deterministic, explainable heuristic</strong> — and that is a legitimate, defensible choice for fraud triage. The problem is not that it isn't ML; it's that the layer built to make it feel configurable, measurable, and intelligent is largely decorative. The LLM/image/voice integrations are real SDK clients but are wired to nothing.</p>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">AI-01</span><span class="sev crit">Critical</span><h4>Merchant-configured fraud rules are never read by the scoring function</h4></div>
+      <p class="body">This is the audit's most consequential correctness finding. <code>rules.updateFraud</code> carefully validates that weights sum to 100 and thresholds strictly increase, then persists them — but <code>calculateFraudScore</code> <strong>hardcodes weights of 35/25/15/15/10 and fixed 35/70 bands</strong> and never consults the stored rules. The same weights are <strong>re-hardcoded a second time</strong> in <code>enrichReturn</code>'s breakdown rendering. Merchant tuning has zero effect on any score.</p>
+      <div class="evid">Evidence: <code>shared/returns.ts</code> (<code>calculateFraudScore</code> hardcoded weights) vs. <code>server/routers.ts</code> (<code>rules.updateFraud</code> persists; <code>enrichReturn</code> re-hardcodes the breakdown).</div>
+      <div class="rec"><b>Fix</b> Thread the merchant's persisted <code>fraudRules</code> into <code>calculateFraudScore</code> and <code>enrichReturn</code> from a single source of truth, and add a regression test asserting that changing a weight changes the score. Until then, the configuration UI is misrepresenting capability.</div>
+    </div>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">AI-02</span><span class="sev crit">Critical</span><h4>Scores are computed once at ingestion and never recomputed</h4></div>
+      <p class="body">Fraud scores are stamped at import time and stored. When a merchant later adjusts weights or thresholds, <strong>no existing return is re-scored</strong> — the fleet carries stale scores computed under a prior (or default) configuration. Combined with AI-01, there is no code path by which rule changes ever affect any decision, past or future.</p>
+      <div class="evid">Evidence: <code>server/ingestion.ts:132-144</code> (<code>toReturnInsert</code> computes once); no re-scoring job exists.</div>
+      <div class="rec"><b>Fix</b> On rule change, mark affected returns for re-scoring (or recompute in place) and store the rule-version alongside each score so every decision is attributable to a specific configuration. Versioning infrastructure (<code>fraudRuleVersions</code>) already exists — use it.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">AI-03</span><span class="sev high">High</span><h4>The fraud "evaluation" is five synthetic cases with no pass/fail gate</h4></div>
+      <p class="body"><code>fraud-evaluation.ts</code> scores <strong>5 hardcoded synthetic cases whose labels were authored alongside the rules</strong> (circular), computes accuracy/precision/recall but <strong>never sets an exit code</strong>, so CI cannot fail on a scoring regression. It also can't detect AI-01 because the rules layer isn't in the path. This is a demo of evaluation, not evaluation.</p>
+      <div class="evid">Evidence: <code>scripts/fraud-evaluation.ts</code> (29 lines, 5 cases, no <code>exitCode</code>).</div>
+      <div class="rec"><b>Fix</b> Build a labeled evaluation set from real (anonymized) returns, define an acceptance threshold, and make the script exit non-zero below it. Wire it into CI as a required gate.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">AI-04</span><span class="sev high">High</span><h4>Ingestion trusts caller-supplied fraud signals verbatim</h4></div>
+      <p class="body"><code>parseShopifyReturnPayload</code> accepts <code>condition_score</code>, <code>customer_return_rate</code>, <code>return_count_90d</code>, <code>cross_account_signal</code>, and <code>timing_anomaly</code> directly from the payload (defaulting to 70/0 when missing). A compromised or misconfigured upstream can <strong>inject arbitrary fraud-signal values and manipulate scores</strong>. The pipeline has no provenance check or sanity bounds on these inputs.</p>
+      <div class="evid">Evidence: <code>server/ingestion.ts</code> (<code>parseShopifyReturnPayload</code>).</div>
+      <div class="rec"><b>Fix</b> Validate signal ranges on ingest, prefer computing derived signals (return rate, frequency) from Reflow's own data rather than trusting the payload, and log/alert when payload signals deviate from computed ones.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">AI-05</span><span class="sev high">High</span><h4>Shipped-but-unwired AI infra carries real attack surface and no guardrails</h4></div>
+      <p class="body"><code>llm.ts</code>, <code>imageGeneration.ts</code>, and <code>voiceTranscription.ts</code> are real forge-API clients imported by no router. <code>transcribeAudio</code> fetches a <strong>caller-supplied URL with no scheme/host validation (an SSRF surface)</strong>; the LLM call has <strong>no timeout</strong> and returns usage/cost that is never tracked — one import away from uncapped spend. The only client reference is a comment in a showcase component.</p>
+      <div class="evid">Evidence: <code>server/_core/llm.ts</code>, <code>voiceTranscription.ts:97-107</code>, <code>imageGeneration.ts</code>; usage grep shows only <code>client/src/components/AIChatBox.tsx</code> comments.</div>
+      <div class="rec"><b>Fix</b> Either wire these into a real, rate-limited, cost-tracked feature or remove them. If kept, add an AbortSignal timeout, SSRF validation on <code>audioUrl</code>, and usage accounting before they touch a router.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">AI-06</span><span class="sev med">Medium</span><h4>Value signal penalizes all high-value orders — a fairness/bias concern</h4></div>
+      <p class="body">The amount signal scales <code>amount/500 × 15</code>, so <strong>every order over €500 accrues fraud weight regardless of behavior</strong>. Luxury/high-AOV merchants will see systematically elevated scores that reflect price, not risk — an explainability and fairness liability, especially as the product markets "explainable" decisions.</p>
+      <div class="evid">Evidence: <code>shared/returns.ts</code> value-signal term.</div>
+      <div class="rec"><b>Fix</b> Normalize amount against the merchant's own AOV or category baseline rather than a fixed €500, and document the signal so "explainable" holds up under scrutiny.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">AI-07</span><span class="sev med">Medium</span><h4>Recovery economics use arbitrary constants, not measured data</h4></div>
+      <p class="body"><code>estimateRecovery</code> uses fixed multipliers (exchange .82, resale .72, refurbish .58, liquidation .24) and a <code>0.6 + score/250</code> condition factor; <code>calculatePersistedReturnMetrics</code> subtracts an arbitrary <strong>8% baseline</strong> for savings. These drive the "recovered value" narrative a pilot would be billed against, yet none is grounded in observed outcomes.</p>
+      <div class="evid">Evidence: <code>shared/returns.ts</code> (<code>estimateRecovery</code>), <code>shared/metrics.ts</code> (8% baseline).</div>
+      <div class="rec"><b>Fix</b> Calibrate multipliers from realized recovery data once decisions settle, and make the savings baseline a documented, merchant-visible assumption rather than a magic number.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">AI-08</span><span class="sev med">Medium</span><h4>"Review" recommendation is coerced to "refund" — the model's output is silently discarded</h4></div>
+      <p class="body"><code>recommendAction</code> can return <code>"review"</code>, but <code>toReturnInsert</code> maps <code>review → refund</code> via a cast. The triage layer's most cautious output is <strong>erased rather than surfaced</strong>, and the recovery-channel mapping mislabels non-fraud refunds as "Revue humaine."</p>
+      <div class="evid">Evidence: <code>server/ingestion.ts:132-144</code> (<code>rawAction === "review" ? "refund" : rawAction</code>).</div>
+      <div class="rec"><b>Fix</b> Make <code>review</code> a first-class <code>RecommendedAction</code> and route it to the human-review queue instead of coercing it, and correct the channel labeling.</div>
+    </div>
+
+    <div class="find low">
+      <div class="fh"><span class="fid">AI-09</span><span class="sev low">Low</span><h4>No prompt management, no model/version pinning, no evaluation of any LLM path</h4></div>
+      <p class="body">Because no LLM feature is wired, there is no prompt registry, no model pinning, and no eval harness for generative output. This is a latent gap that becomes critical the moment an LLM path faces users.</p>
+      <div class="evid">Evidence: absence across <code>server/_core/llm.ts</code> and routers.</div>
+      <div class="rec"><b>Fix</b> Before shipping any LLM feature, establish prompt versioning, pin the model, and add an eval suite with a regression gate.</div>
+    </div>
+  </section>
+
+  <!-- ═══════════════ DOMAIN 3 ═══════════════ -->
+  <div class="dom"><span class="dn">Domain 03</span><span class="dt">UI/UX Engineering</span><span class="ds">flows · accessibility · responsive · states · design system · i18n</span></div>
+  <section style="margin-top:8px;">
+    <p class="lead">The product voice is clear and the primary triage flow works end-to-end. But the interface repeatedly <strong>presents as live where it is not</strong> — dead buttons, hardcoded dates and confidence figures, an absent charting layer, and an entire team-invitation flow with no destination. Accessibility is below floor in several specific, fixable places.</p>
+
+    <div class="find crit">
+      <div class="fh"><span class="fid">UX-01</span><span class="sev crit">Critical</span><h4>Fake-functional surfaces present a live product where one doesn't exist</h4></div>
+      <p class="body">The dashboard header shows a <strong>hardcoded date ("15 août 2026")</strong>, ReturnDetail shows a <strong>"Confiance 86%" chip and <code>client@exemple.com</code></strong>, a sidebar nav badge is hardcoded "12," "Voir le rapport pilote" and "Signaler" have no handlers, Notifications/Help are toast stubs, and <strong>recharts is never imported</strong> — the "chart" is a static total and Home's chart is a static SVG. For a paid pilot, this is a direct trust risk: the product looks measured where it is not.</p>
+      <div class="evid">Evidence: <code>client/src/pages/Dashboard.tsx:37,41-42</code>, <code>ReturnDetail.tsx:20-28</code>, <code>DashboardLayout.tsx</code>, grep showing recharts/framer-motion have zero routed usages.</div>
+      <div class="rec"><b>Fix</b> Remove or implement every static affordance. Replace hardcoded date/confidence with real computed values (or remove the chip), wire or delete dead CTAs, and either integrate recharts for real or drop the dependency.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">UX-02</span><span class="sev high">High</span><h4>Team-invitation flow is a dead end end-to-end</h4></div>
+      <p class="body"><code>team.invite</code> mints a token server-side, but <strong>no client route or mutation consumes it</strong> — there is no <code>/invite/:token</code>, no accept UI, and <code>/app/team</code> is not even in the navigation. Team growth, a core SaaS motion, cannot complete.</p>
+      <div class="evid">Evidence: <code>server/routers.ts</code> (<code>team.invite</code> returns token) vs. client routes (<code>App.tsx</code>, nav in <code>DashboardLayout.tsx</code> has no Team link).</div>
+      <div class="rec"><b>Fix</b> Build the redemption route + accept mutation, add Team to the nav, and add expiry/revocation handling (no accept procedure exists server-side either).</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">UX-03</span><span class="sev high">High</span><h4>Accessibility floor: zoom blocked, 8px text, low contrast, small touch targets</h4></div>
+      <p class="body">The viewport sets <strong><code>maximum-scale=1</code></strong>, which blocks pinch-zoom (WCAG 1.4.4 failure). Table headers and labels render at <strong>8–11px</strong>, several grays sit at ~2.5–3:1 contrast (below AA for small text), touch targets are 25×25px, the dashboard search has no label, Onboarding's priority options are fake radio buttons without <code>role</code>/<code>aria-checked</code>, and the destructive audit purge has no confirmation.</p>
+      <div class="evid">Evidence: <code>client/index.html</code> (viewport), <code>client/src/index.css</code> (8px table <code>th</code>, <code>#88859a</code> grays, 25px targets), <code>Onboarding.tsx:25</code>, <code>AuditLogs.tsx</code>.</div>
+      <div class="rec"><b>Fix</b> Remove <code>maximum-scale</code>, raise sub-12px text, bump low-contrast grays to ≥4.5:1, enlarge touch targets toward 44px, and add proper roles/labels and a purge confirmation.</div>
+    </div>
+
+    <div class="find high">
+      <div class="fh"><span class="fid">UX-04</span><span class="sev high">High</span><h4>Layout and consistency bugs: double sidebars, inconsistent chrome, swallowed errors</h4></div>
+      <p class="body">Team and FraudRules pages <strong>wrap themselves in <code>&lt;DashboardLayout&gt;</code> while the router already wraps them</strong> — nested SidebarProviders render a double sidebar. Page chrome is inconsistent, feedback mixes toasts and inline notices, several <code>onError</code> handlers swallow the real tRPC error behind a hardcoded auth-assuming string, and there are no optimistic updates or per-query loading states.</p>
+      <div class="evid">Evidence: <code>client/src/pages/Team.tsx:20</code>, <code>FraudRules.tsx:18</code> vs. <code>App.tsx</code> workspace wrapper; <code>Dashboard.tsx:26</code>, <code>ReturnDetail.tsx:13</code>.</div>
+      <div class="rec"><b>Fix</b> Remove the redundant inner <code>DashboardLayout</code>, standardize on one feedback pattern, and surface actual tRPC error messages (already in French) instead of assuming auth.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">UX-05</span><span class="sev med">Medium</span><h4>Dark mode and theming are non-functional; design tokens are decorative</h4></div>
+      <p class="body">There is <strong>no <code>.dark</code> token block</strong>, <code>ThemeProvider</code> is <code>switchable=false</code> with no toggle, and nearly all chrome (landing, tables, timeline) uses literal light hex — while a parallel set of ~60 custom classes duplicates the Tailwind/shadcn tokens. Two competing systems, neither authoritative.</p>
+      <div class="evid">Evidence: <code>client/src/index.css</code> (no dark block, hardcoded hex, <code>!important</code> sidebar overrides), <code>App.tsx:71</code>, <code>ThemeContext.tsx:26-31</code>.</div>
+      <div class="rec"><b>Fix</b> Commit to the token system: consolidate the custom classes onto Tailwind variables, then either implement dark tokens or remove the theming scaffold entirely.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">UX-06</span><span class="sev med">Medium</span><h4>i18n inconsistencies leak English into a French product</h4></div>
+      <p class="body">NotFound and ErrorBoundary are <strong>entirely English</strong>, the Home footer tagline and <code>index.html</code> title are English, "Repeat purchase" labels appear untranslated, dates are ad-hoc <code>toLocaleDateString</code>, <code>formatMoney</code> defaults to en-US/USD, and the dead ComponentShowcase even uses a <code>zhCN</code> locale. The Pilot Report CSV joins on a literal <code>"\n"</code>, so exported rows won't break.</p>
+      <div class="evid">Evidence: <code>NotFound.tsx:27-47</code>, <code>ErrorBoundary</code>, <code>Home.tsx</code>, <code>index.html</code>, <code>PilotReport.tsx:9</code>, <code>lib/format.ts</code>.</div>
+      <div class="rec"><b>Fix</b> Route all user-facing strings through French, fix the CSV newline join, and align date/currency formatting on <code>fr-FR</code>/EUR.</div>
+    </div>
+
+    <div class="find med">
+      <div class="fh"><span class="fid">UX-07</span><span class="sev med">Medium</span><h4>Onboarding and auth edge cases degrade silently</h4></div>
+      <p class="body">If <code>user</code> is null, Onboarding's <code>next()</code> silently navigates to <code>/app</code> without persisting anything; there is <strong>no route guard</strong>, so unauthenticated users render the workspace in "Mode démo." The FraudRules save button disables when thresholds are misordered <strong>with no message explaining why</strong>.</p>
+      <div class="evid">Evidence: <code>Onboarding.tsx:23</code>, <code>App.tsx</code> (no guard), <code>FraudRules.tsx:18</code>.</div>
+      <div class="rec"><b>Fix</b> Add an auth guard for <code>/app/*</code>, and explain disabled states inline rather than silently locking the control.</div>
+    </div>
+
+    <div class="find low">
+      <div class="fh"><span class="fid">UX-08</span><span class="sev low">Low</span><h4>Substantial dead client code and unused dependencies</h4></div>
+      <p class="body">~43 of 53 shadcn components are unused; AIChatBox, ManusDialog, Map, CartContext, two hooks, DashboardLayoutSkeleton, and the unrouted ComponentShowcase (which contains a <code>console.log</code>) are dead. recharts and framer-motion are installed but unused by routed code; <code>main.tsx</code> logs <code>console.error</code> in production; a hand-drawn span stands in for a wallet icon.</p>
+      <div class="evid">Evidence: component inventory vs. import grep; <code>package.json:47,60</code>, <code>main.tsx:16-34</code>, <code>ReturnDetail.tsx:28</code>.</div>
+      <div class="rec"><b>Fix</b> Prune dead components and unused dependencies, and remove production console logging.</div>
+    </div>
+
+    <div class="find low">
+      <div class="fh"><span class="fid">UX-09</span><span class="sev low">Low</span><h4>Two inconsistent breakpoint systems and render-blocking fonts</h4></div>
+      <p class="body">CSS breakpoints (1000px/700px) and <code>useIsMobile</code> (768px) disagree, so responsive behavior is unpredictable between hooks and styles. Fonts load via a blocking <code>@import</code> without preconnect, and <code>index.html</code> still carries the template "BLOCK TO BE DELETED" comment.</p>
+      <div class="evid">Evidence: <code>index.css:99-100</code>, <code>hooks/useMobile.tsx:3</code>, <code>index.css:1</code>, <code>index.html:8-12</code>.</div>
+      <div class="rec"><b>Fix</b> Unify on one breakpoint scale and load fonts with preconnect (or inline them); remove the template comment.</div>
+    </div>
+  </section>
+
+  <!-- ═══════════════ IMPACT ANALYSIS ═══════════════ -->
+  <section>
+    <p class="eyebrow">03 · Impact analysis</p>
+    <h2>What these findings mean for the pilot</h2>
+    <p class="lead">Individually the findings are a punch list. Together they describe three compounding risks that bear directly on a paying engagement.</p>
+
+    <h3>1. Revenue and trust risk — the product's headline claims are currently unprovable</h3>
+    <p>The value-recovery narrative rests on <code>pilotMetrics</code> (never written, SE-03), recovery multipliers that are uncalibrated constants (AI-07), and a fraud engine whose configuration doesn't function (AI-01/AI-02). A pilot customer evaluating ROI would be shown numbers the system cannot actually produce or reproduce. If the customer discovers the confidence chip, hardcoded date, or inert rule editor (UX-01), the credibility cost likely exceeds the engineering cost of fixing it. <strong>Impact: direct threat to pilot conversion and renewal.</strong></p>
+
+    <h3>2. Data-exposure and integrity risk — the safeguards have holes</h3>
+    <p>The unauthenticated storage proxy (SE-01) is an outright exposure vector; the missing FKs and non-transactional decision writes (SE-05) can silently corrupt the money path; fail-open rate limiting (SE-04) and the trusted-signal ingestion (AI-04) leave both availability and scoring manipulable. None requires a sophisticated attacker. <strong>Impact: potential data breach and financial-integrity errors under real traffic.</strong></p>
+
+    <h3>3. Delivery-velocity risk — there is no enforced definition of "done"</h3>
+    <p>With no CI (SE-02), DB-gated tests that skip silently (SE-13), an evaluation that can't fail (AI-03), and an E2E smoke that accepts a degraded DB, regressions in any of the above will reach production undetected. Every fix in this report is only durable if a gate exists to hold it. <strong>Impact: the other 30 findings will tend to recur.</strong></p>
+
+    <div class="callout good">
+      <b>Counterweight — what's genuinely strong:</b> a clean isomorphic domain core with a single data-access point and a consistent <code>{persisted, reason}</code> contract; parameterized SQL everywhere and HMAC verification done correctly; solid multi-tenancy intent (merchant-scoped queries); a coherent French product voice; and a sensible template/business separation. The architecture does not need rescuing — it needs its guardrails built and its claims connected to its behavior.
+    </div>
+  </section>
+
+  <!-- ═══════════════ RECOMMENDATIONS ═══════════════ -->
+  <section>
+    <p class="eyebrow">04 · Prioritized recommendations</p>
+    <h2>Remediation roadmap</h2>
+    <p class="lead">Ordered by blast radius and dependency: establish the enforcement layer first, then close exposure and correctness gaps, then make the product's claims real, then polish.</p>
+
+    <div class="phase">
+      <div class="ph"><span class="ptag">P0</span><span class="ptitle">Stop the bleeding — before any pilot traffic</span></div>
+      <ul>
+        <li><strong>Close or remove the storage proxy</strong> (SE-01). Highest exploitability, smallest fix.</li>
+        <li><strong>Wire merchant fraud rules into scoring</strong> from one source of truth, with a regression test (AI-01) — or disable the configuration UI until it works.</li>
+        <li><strong>Materialize the CI workflow</strong> and make it required; stop committing <code>dist/</code> (SE-02).</li>
+        <li><strong>Add FKs + wrap the decision write in a transaction</strong> (SE-05) — protect the money path.</li>
+        <li><strong>Remove or implement the fake-functional surfaces</strong> (UX-01): hardcoded date/confidence, dead CTAs, static chart.</li>
+        <li><strong>Either populate <code>pilotMetrics</code> or hide the Pilot surface</strong> (SE-03).</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <div class="ph"><span class="ptag">P1</span><span class="ptitle">Harden — within the next sprint</span></div>
+      <ul>
+        <li><strong>Re-score on rule change + store rule-version per score</strong> (AI-02).</li>
+        <li><strong>Make rate limiting atomic and fail-closed; extend to commerce/auth</strong> (SE-04).</li>
+        <li><strong>Validate/bound inbound fraud signals; compute derived signals from own data</strong> (AI-04).</li>
+        <li><strong>Fix session lifetime/revocation and scope the Bearer channel</strong> (SE-07); add CSRF/Origin checks + trusted-proxy config (SE-08).</li>
+        <li><strong>Add graceful shutdown + process error handlers; make port drift dev-only</strong> (SE-09).</li>
+        <li><strong>Complete the team-invitation redemption flow and add Team to nav</strong> (UX-02).</li>
+        <li><strong>Fix the accessibility floor</strong>: remove zoom block, raise small text/contrast, enlarge targets, add labels/confirmation (UX-03).</li>
+        <li><strong>Run DB-gated tests against a real DB in CI</strong> (SE-13).</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <div class="ph"><span class="ptag">P2</span><span class="ptitle">Make it real — this quarter</span></div>
+      <ul>
+        <li><strong>Replace the synthetic fraud eval</strong> with a labeled real-data set + acceptance gate wired into CI (AI-03).</li>
+        <li><strong>Push filtering/pagination into SQL; bulk-upsert ingestion</strong> (SE-06).</li>
+        <li><strong>Make integration status real</strong>: surface secret + test event, mark connected only after verification (SE-11).</li>
+        <li><strong>Build or remove the unwired LLM/image/voice infra</strong>; if kept, add timeout, SSRF validation, cost tracking (AI-05).</li>
+        <li><strong>Calibrate recovery multipliers and the savings baseline</strong> from realized outcomes (AI-07).</li>
+        <li><strong>Normalize the amount signal against merchant AOV</strong> to remove value bias (AI-06).</li>
+        <li><strong>Unify the design system and either implement dark mode or remove the scaffold</strong> (UX-05); consolidate i18n to French (UX-06).</li>
+        <li><strong>Stand up real deploy/migration/monitoring</strong>: container, migration step, <code>.env.example</code>, provisioned health cron (SE-14).</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <div class="ph"><span class="ptag">P3</span><span class="ptitle">Polish &amp; hygiene — ongoing</span></div>
+      <ul>
+        <li><strong>Promote "review" to a first-class action</strong> and fix recovery-channel labeling (AI-08).</li>
+        <li><strong>Throttle per-request user upserts</strong> (SE-10); redact OAuth/error logs (SE-15).</li>
+        <li><strong>Prune dead client code and unused deps; remove prod console logging</strong> (UX-08).</li>
+        <li><strong>Unify breakpoints; fix font loading; remove template comment</strong> (UX-09).</li>
+        <li><strong>Add optimistic updates and per-query loading states</strong>; standardize error messaging (UX-04).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ═══════════════ QUICK WINS ═══════════════ -->
+  <section>
+    <p class="eyebrow">05 · Quick wins</p>
+    <h2>High value, low effort — do these this week</h2>
+    <p class="lead">Each is a small, well-scoped change that materially reduces risk or restores trust, independent of the larger roadmap.</p>
+    <div class="wins">
+      <div class="win"><div class="wt"><span class="dot"></span>Remove <code>maximum-scale=1</code></div><p>One attribute restores pinch-zoom and clears a WCAG 1.4.4 failure instantly.</p><span class="eff">~5 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Delete the template comment block</div><p>Remove the "BLOCK TO BE DELETED" from <code>index.html</code> and set a French <code>&lt;title&gt;</code>.</p><span class="eff">~2 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Un-gate the storage proxy</div><p>Add auth or delete the registration — either way it stops issuing signed URLs to strangers.</p><span class="eff">~30 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Replace hardcoded date &amp; confidence chip</div><p>Swap "15 août 2026" / "Confiance 86%" / <code>exemple.com</code> for real values or remove them.</p><span class="eff">~30 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Wrap the decision write in a transaction</div><p>Two statements into one <code>db.transaction</code> closes the most dangerous integrity gap.</p><span class="eff">~30 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Fix the Pilot Report CSV newline</div><p>Change the literal <code>"\n"</code> join to a real newline so exports actually break rows.</p><span class="eff">~5 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Make the fraud eval exit non-zero on failure</div><p>Set <code>process.exitCode</code> below threshold so the gate can actually fail in CI.</p><span class="eff">~15 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Remove the redundant inner <code>DashboardLayout</code></div><p>Deleting two wrapper usages on Team/FraudRules fixes the double-sidebar render.</p><span class="eff">~10 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Surface real tRPC error messages</div><p>Replace the hardcoded auth-assuming strings with the (already-French) error text.</p><span class="eff">~20 min</span></div>
+      <div class="win"><div class="wt"><span class="dot"></span>Add a purge confirmation dialog</div><p>A destructive action gets a confirm — small change, large trust payoff.</p><span class="eff">~20 min</span></div>
+    </div>
+  </section>
+
+  <hr/>
+
+  <!-- ═══════════════ APPENDIX ═══════════════ -->
+  <section>
+    <p class="eyebrow">Appendix · Method &amp; evaluation</p>
+    <h2>How the audit was conducted</h2>
+    <p class="lead">Three specialist passes (software/security, AI/ML, UI/UX) ran in parallel, each reading the relevant subsystems directly, then were cross-checked against a first-principles read of the data layer (<code>drizzle/schema.ts</code>, <code>server/db.ts</code>), the ingestion pipeline, and the shared scoring core. Every Critical/High finding cites the specific file and line that evidences it; where a claim could not be confirmed in source it is flagged rather than asserted.</p>
+
+    <h3>Evaluation against the five criteria</h3>
+    <div class="tblwrap">
+    <table class="tbl">
+      <thead><tr><th>Criterion</th><th>Assessment</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Completeness</strong></td><td>Medium</td><td>Core triage flow is end-to-end; but pilot metrics, invitation redemption, re-scoring, real charts, and CI are missing. Several features exist only as surface.</td></tr>
+        <tr><td><strong>Quality</strong></td><td>Medium-High</td><td>Strong domain modeling, parameterized SQL, correct HMAC, clean data contract — undercut by fail-open rate limiting, missing FKs/transactions, and inert configuration.</td></tr>
+        <tr><td><strong>Consistency</strong></td><td>Medium</td><td>Weights hardcoded in 3 places; two design systems; two breakpoint scales; mixed feedback patterns; docs describe CI/deps that don't match the tree.</td></tr>
+        <tr><td><strong>User-Centricity</strong></td><td>Medium</td><td>Clear French voice and working triage UX, but fake-functional elements, silent failures, and accessibility gaps erode trust and usability.</td></tr>
+        <tr><td><strong>Future-Proofing</strong></td><td>Low-Medium</td><td>Sound architecture and versioning tables are good foundations, but no enforced CI, no real eval gate, manual ops, and in-memory data access limit durability at scale.</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="callout">
+      <b>Bottom line:</b> Reflow is a well-architected platform whose <strong>enforcement layer and claim-to-behavior wiring have not caught up with its ambition</strong>. The path to a credible pilot is short and well-scoped: close the exposure and correctness gaps in P0, stand up CI to hold them, then make the measurement and configuration layers actually produce what the UI promises. Nothing here requires a rewrite — it requires finishing.
+    </div>
+  </section>
+
+  <div class="foot">
+    Reflow Diagnostic · prepared 15 Aug 2026 · multi-disciplinary audit across software engineering, AI/ML engineering, and UI/UX. Findings reference source paths as of the audit date; severity reflects blast radius and exploitability, not remediation effort.
+  </div>
+
+</div>

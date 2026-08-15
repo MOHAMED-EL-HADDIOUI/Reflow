@@ -1,0 +1,1 @@
+ALTER TABLE `returns` ADD CONSTRAINT `returns_merchant_external_id_unique` UNIQUE(`merchantId`,`externalId`);
