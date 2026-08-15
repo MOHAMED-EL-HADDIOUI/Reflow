@@ -16,6 +16,7 @@ const Integrations = lazy(() => import("./pages/Integrations"));
 const Team = lazy(() => import("./pages/Team"));
 const FraudRules = lazy(() => import("./pages/FraudRules"));
 const AuditLogs = lazy(() => import("./pages/AuditLogs"));
+const AcceptInvite = lazy(() => import("./pages/AcceptInvite"));
 
 function RouteFallback() {
   return <div className="workspace-page flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground" role="status">Chargement de l’espace…</div>;
@@ -30,6 +31,11 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/onboarding" component={Onboarding} />
+      <Route path="/invite/:token">
+        <Suspense fallback={<RouteFallback />}>
+          <AcceptInvite />
+        </Suspense>
+      </Route>
       <Route path="/app">
         <Workspace><Dashboard /></Workspace>
       </Route>
