@@ -52,7 +52,6 @@ export type Product = {
   handle: string;
   title: string;
   description: string;
-  descriptionHtml: string;
   productType: string | null;
   vendor: string | null;
   tags: string[];

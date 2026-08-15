@@ -26,7 +26,7 @@ describe.skipIf(!configured)("shopify smoke (live)", () => {
     "returns at least one product with title, image, and non-zero price",
     { timeout: 30_000 },
     async () => {
-    const products = await listProducts({ first: 10 });
+    const { items: products } = await listProducts({ first: 10 });
 
     // Print a compact view so the agent can see the actual normalized output
     // (titles, prices, image URLs) directly in test logs.

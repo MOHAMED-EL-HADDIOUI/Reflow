@@ -49,7 +49,6 @@ const rawProduct = {
   title: "Aria",
   handle: "aria",
   description: "",
-  descriptionHtml: "",
   productType: "Sculpted",
   vendor: "Maison",
   tags: ["Stoneware"],
@@ -68,13 +67,19 @@ const rawProduct = {
 
 describe("commerce.products", () => {
   it("normalizes the Storefront response into backend-agnostic Product shapes", async () => {
-    ok({ products: { edges: [{ node: rawProduct }] } });
+    ok({
+      products: {
+        edges: [{ node: rawProduct }],
+        pageInfo: { hasNextPage: true },
+      },
+    });
 
     const caller = appRouter.createCaller(makeCtx());
-    const products = await caller.commerce.products.list();
+    const result = await caller.commerce.products.list();
 
-    expect(products).toHaveLength(1);
-    const product = products[0];
+    expect(result.hasMore).toBe(true);
+    expect(result.items).toHaveLength(1);
+    const product = result.items[0];
     expect(product.handle).toBe("aria");
     expect(product.images).toEqual([
       { url: "https://img/1.jpg", altText: null, width: 800, height: 1000 },

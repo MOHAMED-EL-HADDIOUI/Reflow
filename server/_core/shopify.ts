@@ -37,6 +37,12 @@ import {
  */
 export const SHOPIFY_API_VERSION = "2025-04";
 
+/**
+ * Hard cap on a single Storefront request. Without it a wedged upstream keeps
+ * the tRPC handler (and its caller) hanging indefinitely (SE-12).
+ */
+const STOREFRONT_FETCH_TIMEOUT_MS = 10_000;
+
 /** Lazy env access — tests can override `process.env` before each case. */
 function getShopifyStoreDomain(): string {
   return process.env.SHOPIFY_STORE_DOMAIN ?? "";
@@ -86,9 +92,15 @@ async function storefrontFetch<T>(
         "X-Shopify-Storefront-Access-Token": getShopifyStorefrontToken(),
       },
       body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(STOREFRONT_FETCH_TIMEOUT_MS),
     });
   } catch (err) {
-    console.error("[Shopify] Network error", err);
+    // Log the message class, not the raw error: it can carry the request
+    // stack or endpoint URL (SE-15).
+    console.error(
+      "[Shopify] Network error:",
+      err instanceof Error ? err.name + ": " + err.message : String(err)
+    );
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: "Shopify Storefront API is unreachable",
@@ -96,11 +108,8 @@ async function storefrontFetch<T>(
   }
 
   if (!response.ok) {
-    console.error(
-      "[Shopify] HTTP",
-      response.status,
-      await response.text().catch(() => "")
-    );
+    // Status only — the response body can echo request details back.
+    console.error("[Shopify] HTTP error:", response.status);
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: `Shopify Storefront API returned HTTP ${response.status}`,
@@ -109,7 +118,9 @@ async function storefrontFetch<T>(
 
   const json = (await response.json()) as GraphQLResponse<T>;
   if (json.errors && json.errors.length) {
-    console.error("[Shopify] GraphQL errors", json.errors);
+    // Message of the first error only — full error arrays can embed request
+    // context and internal locations.
+    console.error("[Shopify] GraphQL error:", json.errors[0]?.message ?? "unknown");
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: json.errors[0].message || "Shopify Storefront API error",
@@ -195,7 +206,6 @@ const PRODUCT_FRAGMENT = /* GraphQL */ `
     title
     handle
     description
-    descriptionHtml
     productType
     vendor
     tags
@@ -206,9 +216,11 @@ const PRODUCT_FRAGMENT = /* GraphQL */ `
     }
     images(first: 8) {
       edges { node { ...ImageFields } }
+      pageInfo { hasNextPage }
     }
     variants(first: 25) {
       edges { node { ...VariantFields } }
+      pageInfo { hasNextPage }
     }
   }
 `;
@@ -264,7 +276,8 @@ const CART_FRAGMENT = /* GraphQL */ `
 // Catalog
 // ---------------------------------------------------------------------------
 
-type Edges<T> = { edges: Array<{ node: T }> };
+type PageInfo = { hasNextPage: boolean };
+type Edges<T> = { edges: Array<{ node: T }>; pageInfo?: PageInfo };
 
 export type ListProductsOptions = {
   first?: number;
@@ -272,9 +285,14 @@ export type ListProductsOptions = {
   collectionHandle?: string;
 };
 
+/**
+ * Lists products capped at `first` (default 24). The underlying GraphQL
+ * queries are deliberately truncated, so the result carries `hasMore` to tell
+ * callers the list is partial instead of silently looking complete (SE-12).
+ */
 export async function listProducts(
   options: ListProductsOptions = {}
-): Promise<Product[]> {
+): Promise<{ items: Product[]; hasMore: boolean }> {
   const first = options.first ?? 24;
 
   if (options.collectionHandle) {
@@ -286,13 +304,17 @@ export async function listProducts(
          collection(handle: $handle) {
            products(first: $first) {
              edges { node { ...ProductFields } }
+             pageInfo { hasNextPage }
            }
          }
        }`,
       { handle: options.collectionHandle, first }
     );
-    if (!data.collection) return [];
-    return data.collection.products.edges.map(e => normalizeProduct(e.node));
+    if (!data.collection) return { items: [], hasMore: false };
+    return {
+      items: data.collection.products.edges.map(e => normalizeProduct(e.node)),
+      hasMore: data.collection.products.pageInfo?.hasNextPage ?? false,
+    };
   }
 
   const data = await storefrontFetch<{ products: Edges<RawProduct> }>(
@@ -300,11 +322,15 @@ export async function listProducts(
      query listProducts($first: Int!) {
        products(first: $first, sortKey: TITLE) {
          edges { node { ...ProductFields } }
+         pageInfo { hasNextPage }
        }
      }`,
     { first }
   );
-  return data.products.edges.map(e => normalizeProduct(e.node));
+  return {
+    items: data.products.edges.map(e => normalizeProduct(e.node)),
+    hasMore: data.products.pageInfo?.hasNextPage ?? false,
+  };
 }
 
 export async function getProductByHandle(handle: string): Promise<Product> {
