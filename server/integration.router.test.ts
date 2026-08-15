@@ -12,10 +12,11 @@ vi.mock("./db", () => ({
   consumeDistributedRateLimit,
   persistAuditLog,
   getMerchantWebhookSecret,
+  getMerchantFraudRule: vi.fn(async () => null),
   createMerchantForUser: vi.fn(),
   getDashboardOverview: vi.fn(),
   getReturnForMerchant: vi.fn(),
-  getReturnsForMerchant: vi.fn(async () => []),
+  getReturnsForMerchant: vi.fn(async () => ({ items: [], total: 0, limit: 50, offset: 0 })),
   saveReturnDecision: vi.fn(),
 }));
 
@@ -28,7 +29,9 @@ describe("e-commerce integrations", () => {
   it("persists a merchant connection configuration", async () => {
     const result = await appRouter.createCaller(context).integration.configure({ platform: "shopify", shopDomain: "demo.myshopify.com" });
     expect(result.success).toBe(true);
-    expect(result).toMatchObject({ webhookConfigured: true });
+    // SE-11: configure generates the secret but verifies no connectivity, so the
+    // honest response is webhookSecretGenerated — not a claimed "webhookConfigured".
+    expect(result).toMatchObject({ webhookSecretGenerated: true });
     expect(result).not.toHaveProperty("webhookSecret");
     expect(configureMerchantConnection).toHaveBeenCalledWith(1, 42, "shopify", "demo.myshopify.com");
   });

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { calculateFraudScore, estimateRecovery, recommendAction, type RecommendedAction } from "@shared/returns";
+import { calculateFraudScore, estimateRecovery, recommendAction, type FraudConfig } from "@shared/returns";
 
 export type ImportedReturn = {
   externalId?: string;
@@ -120,19 +120,37 @@ export function parseShopifyReturnPayload(payload: string) {
   }));
 }
 
+function webhookNumber(value: unknown, field: string, { min, max, integer = false }: { min: number; max: number; integer?: boolean }) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new Error(`Webhook: champ ${field} invalide`);
+  if (integer && !Number.isInteger(parsed)) throw new Error(`Webhook: champ ${field} doit être un entier`);
+  if (parsed < min || parsed > max) throw new Error(`Webhook: champ ${field} hors bornes (${min}–${max})`);
+  return parsed;
+}
+
 export function parseWebhookPayload(payload: string) {
   const body = JSON.parse(payload) as Partial<ImportedReturn>;
   const required = ["orderNumber", "customerName", "productName", "amount", "reason"] as const;
   for (const field of required) if (body[field] === undefined || body[field] === "") throw new Error(`Webhook: champ ${field} manquant`);
   const reason = reasonAliases[String(body.reason).toLowerCase()];
   if (!reason) throw new Error("Webhook: motif inconnu");
-  return { externalId: body.externalId, orderNumber: String(body.orderNumber), customerName: String(body.customerName), customerEmail: body.customerEmail, productName: String(body.productName), reason, amount: Number(body.amount), conditionScore: Number(body.conditionScore ?? 70), customerReturnRate: Number(body.customerReturnRate ?? 0), returnCount90d: Number(body.returnCount90d ?? 0), crossAccountSignal: Number(body.crossAccountSignal ?? 0), timingAnomaly: Number(body.timingAnomaly ?? 0) } satisfies ImportedReturn;
+  // AI-04: reject out-of-range signals instead of letting adversarial or
+  // misconfigured payloads feed unbounded values into the fraud score.
+  // Ranges mirror parseReturnsCsv so webhook and CSV imports behave identically.
+  const amount = webhookNumber(body.amount, "amount", { min: 0.01, max: 1_000_000 });
+  const conditionScore = webhookNumber(body.conditionScore ?? 70, "conditionScore", { min: 0, max: 100 });
+  const customerReturnRate = webhookNumber(body.customerReturnRate ?? 0, "customerReturnRate", { min: 0, max: 100 });
+  const returnCount90d = webhookNumber(body.returnCount90d ?? 0, "returnCount90d", { min: 0, max: 1000, integer: true });
+  const crossAccountSignal = webhookNumber(body.crossAccountSignal ?? 0, "crossAccountSignal", { min: 0, max: 15, integer: true });
+  const timingAnomaly = webhookNumber(body.timingAnomaly ?? 0, "timingAnomaly", { min: 0, max: 10, integer: true });
+  return { externalId: body.externalId, orderNumber: String(body.orderNumber), customerName: String(body.customerName), customerEmail: body.customerEmail, productName: String(body.productName), reason, amount, conditionScore, customerReturnRate, returnCount90d, crossAccountSignal, timingAnomaly } satisfies ImportedReturn;
 }
 
-export function toReturnInsert(row: ImportedReturn, merchantId: number) {
-  const fraud = calculateFraudScore(row);
-  const rawAction = recommendAction({ reason: row.reason, amount: row.amount, conditionScore: row.conditionScore, fraudScore: fraud.score });
-  const recommendedAction = (rawAction === "review" ? "refund" : rawAction) as RecommendedAction;
+export function toReturnInsert(row: ImportedReturn, merchantId: number, config?: FraudConfig) {
+  const fraud = calculateFraudScore(row, config);
+  // AI-08: "review" is a first-class recommendation — a suspicious return is
+  // sent to human review, never silently converted into a refund.
+  const recommendedAction = recommendAction({ reason: row.reason, amount: row.amount, conditionScore: row.conditionScore, fraudScore: fraud.score }, config);
   return {
     merchantId, externalId: row.externalId, ingestionSource: "csv", orderNumber: row.orderNumber, customerName: row.customerName, customerEmail: row.customerEmail,
     productName: row.productName, reason: row.reason, status: fraud.band === "high" ? "escalated" as const : "new" as const,
