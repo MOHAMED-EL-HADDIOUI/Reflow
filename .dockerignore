@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+.env*
+.claude
+coverage
+*.log
+.webdev

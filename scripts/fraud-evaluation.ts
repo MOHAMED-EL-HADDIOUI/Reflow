@@ -27,3 +27,15 @@ console.log(JSON.stringify({
   confusionMatrix: { truePositive: tp, trueNegative: tn, falsePositive: fp, falseNegative: fn },
   cases: results.map(({ name, label, prediction, score }) => ({ name, label, prediction, score })),
 }, null, 2));
+
+// Regression gate: the benchmark fails the pipeline if scoring quality
+// degrades on the calibration dataset (CI: `pnpm fraud:evaluate`).
+const MIN_ACCURACY = 0.8;
+const MIN_PRECISION = 0.7;
+const MIN_RECALL = 0.7;
+if (accuracy < MIN_ACCURACY || precision < MIN_PRECISION || recall < MIN_RECALL) {
+  console.error(
+    `Fraud evaluation gate failed: accuracy ${accuracy} (min ${MIN_ACCURACY}), precision ${precision} (min ${MIN_PRECISION}), recall ${recall} (min ${MIN_RECALL}).`,
+  );
+  process.exitCode = 1;
+}
