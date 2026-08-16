@@ -14,6 +14,9 @@ import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
 const PROJECT_ROOT = import.meta.dirname;
 const LOG_DIR = path.join(PROJECT_ROOT, ".manus-logs");
 const MAX_LOG_SIZE_BYTES = 1 * 1024 * 1024; // 1MB per log file
+// SE-06: hard cap on a single /__manus__/logs request body so the debug
+// endpoint cannot exhaust dev-server memory with one oversized POST.
+const MAX_MANUS_LOG_BODY_BYTES = 256 * 1024;
 const TRIM_TARGET_BYTES = Math.floor(MAX_LOG_SIZE_BYTES * 0.6); // Trim to 60% to avoid constant re-trimming
 
 type LogSource = "browserConsole" | "networkRequests" | "sessionReplay";
@@ -132,11 +135,22 @@ function vitePluginManusDebugCollector(): Plugin {
         }
 
         let body = "";
+        let overflowed = false;
         req.on("data", (chunk) => {
+          if (overflowed) return;
           body += chunk.toString();
+          // SE-06: enforce the body cap — answer 413, then drop the socket
+          // so a huge upload cannot keep accumulating in memory.
+          if (body.length > MAX_MANUS_LOG_BODY_BYTES) {
+            overflowed = true;
+            res.writeHead(413, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ success: false, error: "Payload too large" }));
+            req.destroy();
+          }
         });
 
         req.on("end", () => {
+          if (overflowed) return;
           try {
             const payload = JSON.parse(body);
             handlePayload(payload);
@@ -150,7 +164,15 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
+const plugins = [
+  react(),
+  tailwindcss(),
+  jsxLocPlugin(),
+  vitePluginManusRuntime(),
+  // SE-06: the debug collector opens an unauthenticated log-ingest endpoint,
+  // so it is opt-in (MANUS_DEBUG=1) instead of riding along on every dev boot.
+  ...(process.env.MANUS_DEBUG === "1" ? [vitePluginManusDebugCollector()] : []),
+];
 
 export default defineConfig({
   plugins,
@@ -169,7 +191,8 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    host: true,
+    // SE-06: the dev server binds to loopback only — `host: true` exposed the
+    // unauthenticated HMR/debug surface to anyone on the local network.
     allowedHosts: [
       ".manuspre.computer",
       ".manus.computer",

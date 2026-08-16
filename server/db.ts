@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, like, max, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { InsertUser, users, merchants, returnDecisions, returns, pilotMetrics, fraudRules, teamInvitations, fraudRuleVersions, rateLimitBuckets, auditLogs } from "../drizzle/schema";
@@ -150,11 +150,53 @@ export async function getUserByOpenId(openId: string) {
   return result[0];
 }
 
+// SE-10: webhook HMAC keys are stored encrypted at rest (AES-256-GCM) so a
+// database leak does not hand out working signature forgeries. The key is
+// derived from JWT_SECRET on every operation; when it is absent (CI runs that
+// only set DATABASE_URL) storage falls back to plaintext and reads pass
+// values through. Format: "enc:v1:" + base64(iv || ciphertext || tag).
+// Legacy plaintext rows keep reading until they are rewritten.
+const WEBHOOK_SECRET_ENC_PREFIX = "enc:v1:";
+
+function getAtRestKey(): Buffer | null {
+  const secret = ENV.cookieSecret;
+  return secret ? createHash("sha256").update(secret).digest() : null;
+}
+
+function encryptAtRest(plaintext: string): string {
+  const key = getAtRestKey();
+  if (!key) return plaintext;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const blob = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]);
+  return WEBHOOK_SECRET_ENC_PREFIX + blob.toString("base64");
+}
+
+function decryptAtRest(stored: string): string | undefined {
+  if (!stored.startsWith(WEBHOOK_SECRET_ENC_PREFIX)) return stored || undefined;
+  const key = getAtRestKey();
+  if (!key) return undefined; // encrypted but no key: unreadable, treat as missing
+  try {
+    const blob = Buffer.from(stored.slice(WEBHOOK_SECRET_ENC_PREFIX.length), "base64");
+    if (blob.length < 29) return undefined; // iv(12) + tag(16) + at least 1 byte
+    const iv = blob.subarray(0, 12);
+    const ciphertext = blob.subarray(12, blob.length - 16);
+    const tag = blob.subarray(blob.length - 16);
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    return decipher.update(ciphertext) + decipher.final("utf8");
+  } catch {
+    return undefined; // tampered blob or wrong key: treat as missing, never crash
+  }
+}
+
 export async function getMerchantWebhookSecret(merchantId: number) {
   const db = await getDb();
   if (!db) return undefined;
   const row = await db.select({ webhookSecret: merchants.webhookSecret }).from(merchants).where(eq(merchants.id, merchantId)).limit(1);
-  return row[0]?.webhookSecret ?? undefined;
+  const stored = row[0]?.webhookSecret;
+  return stored ? decryptAtRest(stored) : undefined;
 }
 
 export async function configureMerchantConnection(userId: number, merchantId: number | null, platform: string, shopDomain: string) {
@@ -165,7 +207,9 @@ export async function configureMerchantConnection(userId: number, merchantId: nu
   // stays "not_connected". Nothing flips it to "connected" on configure; the
   // first signed webhook/CSV import is the evidence the UI can point to via
   // `lastIngestedAt`.
-  await db.update(merchants).set({ ecommercePlatform: platform, shopDomain, webhookSecret: secret }).where(eq(merchants.id, merchantId));
+  // SE-10: store the HMAC key encrypted at rest; the plaintext is returned to
+  // the caller once (shown to the merchant, never re-readable from the API).
+  await db.update(merchants).set({ ecommercePlatform: platform, shopDomain, webhookSecret: encryptAtRest(secret) }).where(eq(merchants.id, merchantId));
   return { persisted: true as const, platform, shopDomain, webhookSecret: secret, configuredBy: userId };
 }
 
@@ -457,8 +501,12 @@ export async function createTeamInvitation(merchantId: number | null, email: str
   const db = await getDb();
   if (!db) return { persisted: false as const, reason: "database_unavailable" };
   const token = randomBytes(32).toString("hex");
+  // SE-09: only the SHA-256 hash is persisted. The raw token is returned to
+  // the caller once (sent by email) — a database leak then exposes hashes
+  // that are useless without a 256-bit preimage.
+  const tokenHash = createHash("sha256").update(token).digest("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const created = await db.insert(teamInvitations).values({ merchantId, email: email.toLowerCase().trim(), role, token, expiresAt }).$returningId();
+  const created = await db.insert(teamInvitations).values({ merchantId, email: email.toLowerCase().trim(), role, token: tokenHash, expiresAt }).$returningId();
   return { persisted: true as const, id: created[0]?.id ?? null, token, expiresAt };
 }
 
@@ -474,13 +522,16 @@ export async function listTeamInvitations(merchantId: number | null) {
  * conditionally (status must still be "pending" at update time) so two users
  * racing on the same token cannot both claim it, then the accepting user is
  * attached to the merchant with the invited role — both in one transaction.
+ * SE-09: the token is looked up by SHA-256 hash (only the hash is stored) and
+ * the accepting user's account email must match the invited address.
  */
 export async function acceptTeamInvitation(token: string, userId: number) {
   const db = await getDb();
   if (!db) return { persisted: false as const, reason: "database_unavailable" as const };
   const normalized = token.trim();
   if (!normalized) return { persisted: false as const, reason: "invitation_invalid" as const };
-  const [invitation] = await db.select().from(teamInvitations).where(eq(teamInvitations.token, normalized)).limit(1);
+  const tokenHash = createHash("sha256").update(normalized).digest("hex");
+  const [invitation] = await db.select().from(teamInvitations).where(eq(teamInvitations.token, tokenHash)).limit(1);
   if (!invitation || invitation.status !== "pending") return { persisted: false as const, reason: "invitation_invalid" as const };
   if (invitation.expiresAt.getTime() <= Date.now()) return { persisted: false as const, reason: "invitation_expired" as const };
   const [merchant] = await db.select({ id: merchants.id, name: merchants.name }).from(merchants).where(eq(merchants.id, invitation.merchantId)).limit(1);
@@ -490,10 +541,15 @@ export async function acceptTeamInvitation(token: string, userId: number) {
       const claimed = await tx.update(teamInvitations).set({ status: "accepted" })
         .where(and(eq(teamInvitations.id, invitation.id), eq(teamInvitations.status, "pending")));
       if (Number(claimed[0]?.affectedRows ?? 0) !== 1) throw new Error("invitation_invalid");
+      const [accepting] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+      if (!accepting || (accepting.email ?? "").toLowerCase().trim() !== invitation.email) {
+        throw new Error("invitation_email_mismatch");
+      }
       await tx.update(users).set({ merchantId: merchant.id, role: invitation.role }).where(eq(users.id, userId));
     });
   } catch (error) {
     if (error instanceof Error && error.message === "invitation_invalid") return { persisted: false as const, reason: "invitation_invalid" as const };
+    if (error instanceof Error && error.message === "invitation_email_mismatch") return { persisted: false as const, reason: "invitation_email_mismatch" as const };
     throw error;
   }
   return { persisted: true as const, merchantId: merchant.id, merchantName: merchant.name, role: invitation.role };

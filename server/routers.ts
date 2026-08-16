@@ -12,6 +12,11 @@ import { assertDistributedRateLimit, audit, auditError, requestId } from "./_cor
 
 const returnIdSchema = z.object({ id: z.number().int().positive() });
 
+// SE-04: a throwaway HMAC key so the "no secret configured" rejection costs
+// the same work as a real signature check — the error message is identical in
+// both cases, and the timing oracle for merchant enumeration is closed.
+const DUMMY_WEBHOOK_SECRET = "reflow-dummy-webhook-secret-for-timing";
+
 /** Map a persisted merchant fraud rule onto the scoring configuration. */
 export function fraudRuleToConfig(rule: FraudRule | null | undefined): FraudConfig | undefined {
   if (!rule) return undefined;
@@ -114,6 +119,10 @@ export const appRouter = router({
       audit("returns.webhook.received", { requestId: rid, merchantId: input.merchantId });
       const secret = await getMerchantWebhookSecret(input.merchantId);
       if (!secret) {
+        // SE-04: burn a dummy HMAC so the "no secret configured" path and the
+        // "wrong signature" path take comparable time — a fast rejection would
+        // let an attacker enumerate which merchant ids have no integration.
+        verifyWebhookSignature(input.payload, input.signature, DUMMY_WEBHOOK_SECRET);
         const error = new Error("Signature webhook invalide");
         auditError("returns.webhook.rejected_missing_secret", error, { requestId: rid, merchantId: input.merchantId });
         throw error;
@@ -235,7 +244,7 @@ export const appRouter = router({
       // the merchant workspace instead of a dead link.
       const result = await acceptTeamInvitation(input.token, ctx.user.id);
       if (!result.persisted) {
-        const error = new Error(result.reason === "invitation_expired" ? "Cette invitation a expiré" : result.reason === "invitation_invalid" ? "Invitation invalide ou déjà utilisée" : "Invitation impossible pour le moment");
+        const error = new Error(result.reason === "invitation_expired" ? "Cette invitation a expiré" : result.reason === "invitation_invalid" ? "Invitation invalide ou déjà utilisée" : result.reason === "invitation_email_mismatch" ? "Cette invitation est destinée à une autre adresse e-mail" : "Invitation impossible pour le moment");
         auditError("team.accept_invite.failed", error, { requestId: rid, userId: ctx.user.id, reason: result.reason });
         throw error;
       }
@@ -295,7 +304,14 @@ export const appRouter = router({
       const merchantId = ctx.user.merchantId;
       if (!merchantId) throw new Error("Aucun espace marchand associé");
       const rows = await listAuditLogsForMerchant(merchantId, input ?? {});
-      const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+      // SE-03: CSV formula injection — a cell starting with =, +, -, @, tab or
+      // CR can execute in Excel/Sheets when the export is opened. Prefix such
+      // cells with a single quote so they render as literal text.
+      const escape = (value: unknown) => {
+        const text = String(value ?? "").replaceAll('"', '""');
+        const dangerous = /^[=+\-@\t\r]/.test(text);
+        return `"${dangerous ? `'${text}` : text}"`;
+      };
       const header = "id,createdAt,level,event,requestId,actorUserId,payload";
       const body = rows.map(row => [row.id, row.createdAt.toISOString(), row.level, row.event, row.requestId, row.actorUserId, row.payload].map(escape).join(","));
       audit("audit.export.completed", { requestId: requestId(), userId: ctx.user.id, merchantId, count: rows.length });
@@ -313,6 +329,10 @@ export const appRouter = router({
   }),
   onboarding: router({
     complete: protectedProcedure.input(z.object({ storeName: z.string().min(2), industry: z.string().min(2) })).mutation(async ({ input, ctx }) => {
+      const rid = requestId();
+      // SE-04: onboarding creates a merchant row; bound it like every other
+      // mutating procedure so an account cannot spam merchant creation.
+      await assertDistributedRateLimit(`onboarding:${ctx.user.id}`, 5, 60_000, { requestId: rid, userId: ctx.user.id });
       const result = await createMerchantForUser(ctx.user.id, input.storeName, input.industry);
       if (!result.persisted) throw new Error("Onboarding non persisté: base de données indisponible");
       return { success: true, ...input, ...result };

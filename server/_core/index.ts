@@ -9,7 +9,7 @@ import { createContext } from "./context";
 import { checkDatabaseHealth, closeDb } from "../db";
 import { buildHealthPayload, healthStatusCode } from "./health";
 import { healthMonitorHandler } from "../health-monitor";
-import { validateProductionEnv } from "./env";
+import { validateBootEnv, validateProductionEnv } from "./env";
 import { serveStatic, setupVite } from "./vite";
 
 function isPortAvailable(port: number): Promise<boolean> {
@@ -52,6 +52,9 @@ function sameOrigin(origin: string, req: express.Request): boolean {
 }
 
 async function startServer() {
+  // JWT_SECRET must be real in every environment (sessions are signed with
+  // it), so fail fast before accepting any request.
+  validateBootEnv();
   validateProductionEnv();
   const app = express();
   const server = createServer(app);
@@ -63,7 +66,14 @@ async function startServer() {
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (process.env.NODE_ENV === "production") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-      res.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+      // SE-05: production CSP — no inline scripts, and connect-src is limited
+      // to own origin plus the Shopify origins the product surfaces.
+      res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://cdn.shopify.com https://*.myshopify.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests");
+    } else {
+      // Development runs Vite as middleware: it injects inline bootstrap
+      // scripts and talks to the HMR WebSocket, so the dev policy keeps those
+      // relaxations. This branch never applies in production.
+      res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' ws: wss: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
     }
     next();
   });

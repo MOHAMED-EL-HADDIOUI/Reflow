@@ -268,8 +268,10 @@ class SDKServer {
 
     // 2. Fallback to the Authorization header (Preview auto-login via
     //    sessionStorage), used when the browser blocks iframe cookies such as
-    //    Safari ITP, private browsing, or iOS/Android WebView.
-    if (!sessionToken) {
+    //    Safari ITP, private browsing, or iOS/Android WebView. Dev-only: in
+    //    production the cookie is always available and accepting a header token
+    //    widens the session surface (XSS-exfiltrated JWTs become replayable).
+    if (!sessionToken && !ENV.isProduction) {
       const authHeader = req.headers.authorization;
       if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
         sessionToken = authHeader.slice(7);

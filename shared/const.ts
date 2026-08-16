@@ -1,9 +1,9 @@
 export const COOKIE_NAME = "app_session_id";
-// Browser session lifetime. Kept short (7 days) on purpose: sessions are
+// Browser session lifetime. Kept short (24 hours) on purpose: sessions are
 // re-established by a fresh OAuth sign-in, and a stolen session cookie is
 // useless after the window closes. Server-to-server callers (scheduled jobs)
 // carry platform-issued Bearer JWTs whose lifetime the platform controls.
-export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 export const AXIOS_TIMEOUT_MS = 30_000;
 export const UNAUTHED_ERR_MSG = 'Please login (10001)';
 export const NOT_ADMIN_ERR_MSG = 'You do not have required permission (10002)';

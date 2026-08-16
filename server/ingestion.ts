@@ -81,18 +81,34 @@ export function parseReturnsCsv(csv: string) {
   return { rows, issues };
 }
 
+// SE-04: compare HMACs in constant time and constant length. Comparing the
+// hex/base64 strings directly would leak the signature length (and timing) of
+// the expected digest; here the expected value is always the raw 32-byte
+// digest and a wrongly-encoded candidate pays for a dummy comparison instead
+// of an early return.
+function compareDigest(expected: Buffer, candidate: Buffer | undefined): boolean {
+  if (!candidate || candidate.length !== expected.length) {
+    // Burn one comparison either way so reject time does not depend on input.
+    timingSafeEqual(expected, expected);
+    return false;
+  }
+  return timingSafeEqual(expected, candidate);
+}
+
 export function verifyWebhookSignature(payload: string, signature: string, secret: string) {
-  const expected = createHmac("sha256", secret).update(payload).digest("hex");
+  const expected = createHmac("sha256", secret).update(payload).digest();
   const actual = signature.replace(/^sha256=/, "");
-  if (expected.length !== actual.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+  let candidate: Buffer | undefined;
+  if (/^[0-9a-fA-F]{64}$/.test(actual)) candidate = Buffer.from(actual, "hex");
+  return compareDigest(expected, candidate);
 }
 
 export function verifyShopifyWebhookSignature(payload: string, signature: string, secret: string) {
-  const expected = createHmac("sha256", secret).update(payload).digest("base64");
+  const expected = createHmac("sha256", secret).update(payload).digest();
   const actual = signature.trim().replace(/^sha256=/, "");
-  if (expected.length !== actual.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+  let candidate: Buffer | undefined;
+  if (/^[A-Za-z0-9+/]{43}=$/.test(actual)) candidate = Buffer.from(actual, "base64");
+  return compareDigest(expected, candidate);
 }
 
 export function parseShopifyReturnPayload(payload: string) {

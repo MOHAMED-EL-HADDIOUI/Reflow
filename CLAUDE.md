@@ -21,6 +21,7 @@ pnpm build                  # vite build → dist/public + esbuild server → di
 pnpm start                  # production: NODE_ENV=production node dist/index.js
 pnpm format                 # prettier --write .
 pnpm db:push                # drizzle-kit generate && drizzle-kit migrate
+npx drizzle-kit push --force  # fresh-DB fallback: committed chain omits 0000_*.sql, so migrate fails on an empty database; this syncs the schema directly
 pnpm fraud:evaluate         # fraud-scoring benchmark (tsx scripts/fraud-evaluation.ts)
 pnpm e2e:smoke              # HTTP smoke; requires running server + BASE_URL=http://127.0.0.1:3000
 ./scripts/run-functional-load.sh   # authenticated multi-instance load test — reads private .env only, never commit its inputs
@@ -32,7 +33,7 @@ Full CI parity (per `docs/ci-validation.md`): `pnpm check && pnpm test && pnpm b
 
 ### Layout
 
-- `server/_core/` — **template-managed infrastructure** (auth/context, oauth, storage, express bootstrap, observability). Application routers compose on top of it; treat it as read-mostly.
+- `server/_core/` — **template-managed infrastructure** (auth/context, oauth, express bootstrap, observability). Application routers compose on top of it; treat it as read-mostly.
 - `server/routers.ts` — the entire business API (`appRouter`: `auth`, `dashboard`, `returns`, `ingestion`, `rules`, `team`, `integration`, `audit`, plus `system` and `commerce` sub-routers). One large file by design — procedure definitions, role checks, rate limits, and audit calls all live here.
 - `server/routers/commerce.ts` — Shopify Storefront integration (separate file).
 - `server/db.ts` — **the only Drizzle access point**. All queries are exported functions returning `{ persisted, reason }`-style results; routers throw when `persisted` is false.
@@ -54,11 +55,15 @@ Returns arrive via webhook (`ingestion.webhook` procedure: per-merchant rate lim
 
 ### Environment
 
-`server/_core/env.ts` centralizes env vars; production requires `JWT_SECRET` (≥32 chars), `DATABASE_URL`, `OAUTH_SERVER_URL`, `VITE_APP_ID`, `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY`. Optional Shopify probe vars: `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_STOREFRONT_API_ACCESS_TOKEN`. `.env*` is gitignored — never commit env, session cookies, merchant ids, or webhook secrets.
+`server/_core/env.ts` centralizes env vars; production requires `JWT_SECRET` (≥32 chars), `DATABASE_URL`, `OAUTH_SERVER_URL`, `VITE_APP_ID`, `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY`. Optional `OWNER_OPEN_ID`: the OAuth openId granted `admin` at first upsert (`upsertUser` in `db.ts`). Optional Shopify probe vars: `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_STOREFRONT_API_ACCESS_TOKEN`. `.env.example` documents all of these — copy it to `.env` when setting up. `.env*` is gitignored — never commit env, session cookies, merchant ids, or webhook secrets.
+
+### Docker local stack
+
+`docker compose up` starts MySQL 8 (`db`, database `reflow`) plus the app (`app`) on port 3000 from the multi-stage `Dockerfile`. Migrations are **not** auto-applied — run `pnpm db:push` against the stack's database once it is healthy.
 
 ## Conventions
 
 - Prettier: 80-col, double quotes, semicolons, es5 trailing commas, LF, arrow parens avoided (`pnpm format`).
 - Strict TypeScript, `moduleResolution: bundler`; path aliases `@/*` and `@shared/*` must be used in imports (configured in `tsconfig.json`, `vite.config.ts`, and `vitest.config.ts` — keep all three in sync if changed).
 - `tsconfig.json` excludes `**/*.test.ts`, so tests aren't checked by `pnpm check` — vitest compiles them on run.
-- The repo is **not a git repository yet** (no `.git`); the README's GitHub/branch-protection guidance applies after export.
+- The repo **is a git repository** since the 2026-08 audit (baseline + 7 remediation commits on `main`, ending in `ci(ops)`); commit messages end with `Co-Authored-By: Claude <noreply@anthropic.com>`. GitHub/branch-protection setup guidance lives in `docs/github-setup.md`.

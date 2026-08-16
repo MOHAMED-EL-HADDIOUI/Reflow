@@ -49,7 +49,10 @@ export function registerOAuthRoutes(app: Express) {
       });
 
       const sessionToken = await sdk.createSessionToken(userInfo.openId, {
-        name: userInfo.name || "",
+        // verifySession rejects tokens whose `name` claim is empty — a missing
+        // OAuth display name must never produce an unusable session, so fall
+        // back to the email, then to a neutral French label.
+        name: userInfo.name || userInfo.email || "Utilisateur",
         expiresInMs: SESSION_TTL_MS,
       });
 
