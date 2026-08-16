@@ -1,5 +1,24 @@
 <div align="center">
-  <img src="assets/logo.svg" width="120" height="120" alt="Reflow logo" />
+  <img width="128" height="128" alt="logo" src="https://github.com/user-attachments/assets/11b9cd6d-edd9-4aa4-ae06-f6d49e320dc8" /><svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8a7dff"/>
+      <stop offset="1" stop-color="#5749e7"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#g)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M38 52 A30 30 0 0 1 90 52"/>
+    <path d="M90 76 A30 30 0 0 1 38 76"/>
+  </g>
+  <g fill="#ffffff">
+    <path d="M90 36 L104 54 L82 58 Z"/>
+    <path d="M38 92 L24 74 L46 70 Z"/>
+  </g>
+  <circle cx="64" cy="64" r="9" fill="#ffffff"/>
+</svg>
+
+
 
 # Reflow
 
