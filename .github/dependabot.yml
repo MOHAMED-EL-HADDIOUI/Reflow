@@ -8,6 +8,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    # Semgrep (dependabot-missing-cooldown): wait 7 days before proposing a
+    # newly published version, so a compromised or unstable release does not
+    # land in a PR the same day it is published.
+    cooldown:
+      default-days: 7
     groups:
       radix-ui:
         patterns:
@@ -17,3 +22,5 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7

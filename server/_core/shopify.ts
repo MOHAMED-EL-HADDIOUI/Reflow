@@ -120,7 +120,10 @@ async function storefrontFetch<T>(
   if (json.errors && json.errors.length) {
     // Message of the first error only — full error arrays can embed request
     // context and internal locations.
-    console.error("[Shopify] GraphQL error:", json.errors[0]?.message ?? "unknown");
+    console.error(
+      "[Shopify] GraphQL error:",
+      json.errors[0]?.message ?? "unknown"
+    );
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: json.errors[0].message || "Shopify Storefront API error",
@@ -147,7 +150,9 @@ function unwrapCart(
   context: string
 ): Cart {
   if (payload.userErrors && payload.userErrors.length) {
-    console.error(`[Shopify] ${context} userErrors`, payload.userErrors);
+    // Static prefix only — interpolating `context` into the first console
+    // argument lets an injected format specifier forge the log line.
+    console.error("[Shopify] userErrors:", context, payload.userErrors);
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: payload.userErrors[0].message || `Shopify ${context} failed`,
@@ -192,9 +197,16 @@ const VARIANT_FRAGMENT = /* GraphQL */ `
     id
     title
     availableForSale
-    price { ...MoneyFields }
-    compareAtPrice { ...MoneyFields }
-    selectedOptions { name value }
+    price {
+      ...MoneyFields
+    }
+    compareAtPrice {
+      ...MoneyFields
+    }
+    selectedOptions {
+      name
+      value
+    }
   }
 `;
 
@@ -209,18 +221,37 @@ const PRODUCT_FRAGMENT = /* GraphQL */ `
     productType
     vendor
     tags
-    options { name values }
+    options {
+      name
+      values
+    }
     priceRange {
-      minVariantPrice { ...MoneyFields }
-      maxVariantPrice { ...MoneyFields }
+      minVariantPrice {
+        ...MoneyFields
+      }
+      maxVariantPrice {
+        ...MoneyFields
+      }
     }
     images(first: 8) {
-      edges { node { ...ImageFields } }
-      pageInfo { hasNextPage }
+      edges {
+        node {
+          ...ImageFields
+        }
+      }
+      pageInfo {
+        hasNextPage
+      }
     }
     variants(first: 25) {
-      edges { node { ...VariantFields } }
-      pageInfo { hasNextPage }
+      edges {
+        node {
+          ...VariantFields
+        }
+      }
+      pageInfo {
+        hasNextPage
+      }
     }
   }
 `;
@@ -232,7 +263,9 @@ const COLLECTION_FRAGMENT = /* GraphQL */ `
     handle
     title
     description
-    image { ...ImageFields }
+    image {
+      ...ImageFields
+    }
   }
 `;
 
@@ -243,25 +276,42 @@ const CART_FRAGMENT = /* GraphQL */ `
     checkoutUrl
     totalQuantity
     cost {
-      totalAmount { ...MoneyFields }
-      subtotalAmount { ...MoneyFields }
+      totalAmount {
+        ...MoneyFields
+      }
+      subtotalAmount {
+        ...MoneyFields
+      }
     }
     lines(first: 100) {
       edges {
         node {
           id
           quantity
-          cost { totalAmount { ...MoneyFields } }
+          cost {
+            totalAmount {
+              ...MoneyFields
+            }
+          }
           merchandise {
             ... on ProductVariant {
               id
               title
-              price { ...MoneyFields }
+              price {
+                ...MoneyFields
+              }
               product {
                 handle
                 title
                 images(first: 1) {
-                  edges { node { url altText width height } }
+                  edges {
+                    node {
+                      url
+                      altText
+                      width
+                      height
+                    }
+                  }
                 }
               }
             }
@@ -350,7 +400,9 @@ export async function getProductByHandle(handle: string): Promise<Product> {
   return normalizeProduct(data.productByHandle);
 }
 
-export async function listCollections(first: number = 10): Promise<Collection[]> {
+export async function listCollections(
+  first: number = 10
+): Promise<Collection[]> {
   const data = await storefrontFetch<{ collections: Edges<RawCollection> }>(
     `${COLLECTION_FRAGMENT}
      query listCollections($first: Int!) {
@@ -363,7 +415,9 @@ export async function listCollections(first: number = 10): Promise<Collection[]>
   return data.collections.edges.map(e => normalizeCollection(e.node));
 }
 
-export async function getCollectionByHandle(handle: string): Promise<Collection> {
+export async function getCollectionByHandle(
+  handle: string
+): Promise<Collection> {
   const data = await storefrontFetch<{ collection: RawCollection | null }>(
     `${COLLECTION_FRAGMENT}
      query collectionByHandle($handle: String!) {
@@ -403,7 +457,10 @@ export async function createCart(lines: CartLineInput[]): Promise<Cart> {
      }`,
     {
       input: {
-        lines: lines.map(l => ({ merchandiseId: l.variantId, quantity: l.quantity })),
+        lines: lines.map(l => ({
+          merchandiseId: l.variantId,
+          quantity: l.quantity,
+        })),
       },
     }
   );
@@ -435,7 +492,10 @@ export async function addCartLines(
      }`,
     {
       cartId,
-      lines: lines.map(l => ({ merchandiseId: l.variantId, quantity: l.quantity })),
+      lines: lines.map(l => ({
+        merchandiseId: l.variantId,
+        quantity: l.quantity,
+      })),
     }
   );
   return unwrapCart(data.cartLinesAdd, "cartLinesAdd");
